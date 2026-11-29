@@ -33,10 +33,6 @@ def fail(msg: str) -> None:
     raise Usage(msg)
 
 
-# The words of the probe's refusal of a message to a peer (backend.rs `no_probe`).
-PEERS_BEFORE_LAUNCH = "before a launch needs the workers given"
-
-
 class NoTopology(Exception):
     """The probe run ended without asking for ranks: the program launches no topology, and that run was all of it."""
 
@@ -44,21 +40,24 @@ class NoTopology(Exception):
         self.p = p
 
 
-def ranks_of(program: list[str], hosts: int, host: int, workers: list[int]) -> int:
+def ranks_of(program: list[str], hosts: int, host: int) -> int:
     # The count is written to a file (TRAME_PROBE_OUT, backend.rs), not to stdout, which a test harness captures.
     with tempfile.TemporaryDirectory() as d:
         probe = Path(d) / "ranks"
         env = {**os.environ, "TRAME_PROBE": "ranks", "TRAME_PROBE_HOSTS": str(hosts), "TRAME_PROBE_HOST": str(host),
-               "TRAME_PROBE_OUT": str(probe), "TRAME_WORKERS": ",".join(map(str, workers))}
+               "TRAME_PROBE_OUT": str(probe)}
         p = subprocess.run(["mpirun", "--oversubscribe", "-n", "1", *[a for n in ("TRAME_PROBE", "TRAME_PROBE_HOSTS",
-                            "TRAME_PROBE_HOST", "TRAME_PROBE_OUT", "TRAME_WORKERS") for a in ("-x", n)], *program],
+                            "TRAME_PROBE_HOST", "TRAME_PROBE_OUT") for a in ("-x", n)], *program],
                            capture_output=True, text=True, env=env)
-        text = probe.read_text() if probe.exists() else ""
-    m = re.search(r"^trame-ranks (\d+)$", text, re.M)
-    if not m and PEERS_BEFORE_LAUNCH in p.stderr:
-        # The program talks to the other leaders before its launch, which one probing rank cannot: it is started
-        # on the workers the caller gave, or on the ones the launcher defaulted, and must declare as many.
-        return workers[host] + 1
+        # Read inside the directory's lifetime; its absence is not silent: it is a probe run that reported no
+        # rank count, handled once below.
+        text = probe.read_text() if probe.exists() else None
+    # One behavior for a probe that reports no rank count (no file, or a file without the line): a program that
+    # exited 0 launched no topology (the documented exit 3, src/backends/README.md, Launch); any other end is
+    # refused with one message and one exit code. No rank count is substituted for the missing one, not even from
+    # the probe's own refusal (backend.rs `no_probe`): a program that talks to its peers before its launch must be
+    # given its workers, and a launcher that cannot place it refuses.
+    m = re.search(r"^trame-ranks (\d+)$", text, re.M) if text is not None else None
     if not m and p.returncode == 0:
         raise NoTopology(p)
     if not m:
@@ -183,7 +182,7 @@ def place(program: list[str], split: int, workers_opt: str | None, bind: str, ex
     machines_n = max(1, len(ms))
     hosts = machines_n * split
     workers = workers_of(workers_opt, machines_n, split)
-    ranks = [ranks_of(program, hosts, h, workers) for h in range(hosts)]
+    ranks = [ranks_of(program, hosts, h) for h in range(hosts)]
     # The debug dump (docs/debug.md) travels with the launch that sets it, so a rank on another machine writes
     # beside its host's outputs too.
     env, export = dict(os.environ), ["TRAME_WORKERS", *extra_export,
