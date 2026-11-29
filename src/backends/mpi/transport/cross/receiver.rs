@@ -133,6 +133,15 @@ impl In {
         any
     }
 
+    /// Every slot, one window per `observe` call: ceil(cap / OBSERVE_BUDGET) calls. Quiesce runs it
+    /// once after its barrier (cross/mod.rs), so the counts are complete before finalize.
+    pub(super) fn observe_all(&mut self) {
+        let n = self.reqs.len();
+        for _ in 0..n.div_ceil(OBSERVE_BUDGET) {
+            self.observe();
+        }
+    }
+
     /// Take frame C into `out` if it has arrived: its buffer gets the receive of frame C + cap, and a
     /// credit goes back. The second value as `head`'s.
     pub(crate) fn take(&mut self, out: &mut [u8]) -> (Option<u64>, bool) {

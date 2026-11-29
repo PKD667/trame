@@ -106,6 +106,13 @@ impl Lane {
         }
     }
 
+    /// Every slot of a receiving lane, one window per `observe` call; a sending lane has none.
+    fn observe_all(&mut self) {
+        if let Lane::In(i) = self {
+            i.observe_all();
+        }
+    }
+
     fn close(&mut self) {
         match self {
             Lane::Out(o) => o.close(),
@@ -137,6 +144,13 @@ pub(crate) fn quiesce(lanes: &mut [Option<Lane>]) {
         all(lanes);
         answer_connects(&mut answers);
         idle();
+    }
+    // One full window pass of every receiving lane: the barrier loop's last `drain` observed only
+    // one window per lane (`In::observe`, receiver.rs `OBSERVE_BUDGET`), and a frame completed but
+    // unobserved would end the run counted as in flight. `observe_all` tests every slot, so the
+    // sums of the counts are complete before finalize; it answers nothing and consumes nothing.
+    for l in lanes.iter_mut().flatten() {
+        l.observe_all();
     }
     for (_, r) in &mut answers {
         wait(r);
