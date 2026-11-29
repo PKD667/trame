@@ -1,0 +1,110 @@
+=== h0:w0 (bench_slow_iter::Solver) ===
+  INIT                         -> RUN(ingest)                   x1      med     0.0 us  max     0.0 us
+  PROGRESS(ingest)             -> RUN(emit)                     x63     med     1.8 us  max     3.6 us
+  PROGRESS(ingest)             -> RUN(ingest)                   x1      med     2.4 us  max     2.4 us
+  PROGRESS(sweep)              -> RUN(emit)                     x1      med     8.3 us  max     8.3 us
+  PROGRESS(sweep)              -> RUN(ingest)                   x63     med    18.3 us  max  2964.4 us
+  RUN(emit)                    -> RUN(ingest)                   x9      med     3.4 us  max    32.1 us
+  RUN(emit)                    -> WAIT(void)                    x55     med     4.0 us  max    65.2 us
+  RUN(fin)                     -> DONE(fin)                     x1      med    20.2 us  max    20.2 us
+  RUN(ingest)                  -> PROGRESS(ingest)              x64     med     5.9 us  max    12.9 us
+  RUN(ingest)                  -> WAIT(frame)                   x55     med     1.0 us  max     4.7 us
+  RUN(ingest)                  -> WAIT(void)                    x9      med     1.3 us  max    12.5 us
+  RUN(sweep)                   -> PROGRESS(sweep)               x64     med 22313.1 us  max 44194.2 us
+  WAIT(frame)                  -> RUN(sweep)                    x64     med     1.8 us  max    15.5 us
+  WAIT(void)                   -> RUN(fin)                      x1      med     2.6 us  max     2.6 us
+  WAIT(void)                   -> RUN(ingest)                   x54     med     1.5 us  max     2.6 us
+  WAIT(void)                   -> WAIT(frame)                   x9      med     2.3 us  max    76.3 us
+=== h0:w1 (bench_slow_iter::Solver) ===
+  INIT                         -> RUN(ingest)                   x1      med     0.0 us  max     0.0 us
+  PROGRESS(ingest)             -> RUN(emit)                     x541    med     1.5 us  max    32.4 us
+  PROGRESS(ingest)             -> RUN(ingest)                   x13     med     1.5 us  max    27.3 us
+  PROGRESS(ingest)             -> RUN(sweep)                    x1      med     1.5 us  max     1.5 us
+  PROGRESS(sweep)              -> RUN(emit)                     x3      med    49.8 us  max  1646.3 us
+  PROGRESS(sweep)              -> RUN(fin)                      x1      med    11.6 us  max    11.6 us
+  PROGRESS(sweep)              -> RUN(ingest)                   x558    med    10.9 us  max  1743.1 us
+  RUN(emit)                    -> RUN(ingest)                   x44     med     5.9 us  max  2037.8 us
+  RUN(emit)                    -> WAIT(void)                    x517    med     3.4 us  max    67.6 us
+  RUN(fin)                     -> DONE(fin)                     x1      med    15.3 us  max    15.3 us
+  RUN(ingest)                  -> PROGRESS(ingest)              x554    med     3.5 us  max    22.2 us
+  RUN(ingest)                  -> RUN(emit)                     x1      med    20.6 us  max    20.6 us
+  RUN(ingest)                  -> WAIT(frame)                   x1112   med     0.7 us  max    45.8 us
+  RUN(ingest)                  -> WAIT(void)                    x27     med     2.5 us  max    19.8 us
+  RUN(sweep)                   -> PROGRESS(sweep)               x562    med  2735.5 us  max  7118.8 us
+  RUN(sweep)                   -> WAIT(void)                    x578    med     0.3 us  max     0.8 us
+  WAIT(frame)                  -> RUN(emit)                     x15     med     1.6 us  max     2.0 us
+  WAIT(frame)                  -> RUN(sweep)                    x1107   med     1.4 us  max    30.6 us
+  WAIT(frame)                  -> WAIT(void)                    x17     med     6.9 us  max    27.2 us
+  WAIT(void)                   -> PROGRESS(ingest)              x1      med    12.0 us  max    12.0 us
+  WAIT(void)                   -> RUN(emit)                     x1      med     1.4 us  max     1.4 us
+  WAIT(void)                   -> RUN(ingest)                   x1078   med     1.3 us  max    10.0 us
+  WAIT(void)                   -> RUN(sweep)                    x32     med     2.6 us  max    24.5 us
+  WAIT(void)                   -> WAIT(frame)                   x27     med     2.2 us  max   380.5 us
+=== h0:w2 (bench_slow_iter::Solver) ===
+  INIT                         -> RUN(ingest)                   x1      med     0.0 us  max     0.0 us
+  PROGRESS(ingest)             -> RUN(emit)                     x521    med     1.4 us  max    31.3 us
+  PROGRESS(ingest)             -> RUN(ingest)                   x10     med     2.1 us  max     9.7 us
+  PROGRESS(sweep)              -> RUN(emit)                     x1      med    15.3 us  max    15.3 us
+  PROGRESS(sweep)              -> RUN(fin)                      x1      med    13.0 us  max    13.0 us
+  PROGRESS(sweep)              -> RUN(ingest)                   x530    med     8.8 us  max  3558.6 us
+  RUN(emit)                    -> PROGRESS(ingest)              x1      med     0.1 us  max     0.1 us
+  RUN(emit)                    -> RUN(ingest)                   x41     med     3.6 us  max    20.7 us
+  RUN(emit)                    -> WAIT(frame)                   x1      med     1.4 us  max     1.4 us
+  RUN(emit)                    -> WAIT(void)                    x488    med     3.3 us  max    31.8 us
+  RUN(fin)                     -> DONE(fin)                     x1      med    52.5 us  max    52.5 us
+  RUN(ingest)                  -> PROGRESS(ingest)              x527    med     3.2 us  max    44.3 us
+  RUN(ingest)                  -> RUN(emit)                     x4      med     8.7 us  max    30.5 us
+  RUN(ingest)                  -> WAIT(frame)                   x507    med     0.8 us  max    24.5 us
+  RUN(ingest)                  -> WAIT(void)                    x27     med     3.1 us  max    94.5 us
+  RUN(sweep)                   -> PROGRESS(sweep)               x532    med  2760.8 us  max  9857.0 us
+  WAIT(frame)                  -> RUN(emit)                     x5      med     1.9 us  max     2.1 us
+  WAIT(frame)                  -> RUN(ingest)                   x2      med     8.1 us  max    13.2 us
+  WAIT(frame)                  -> RUN(sweep)                    x511    med     1.5 us  max    39.5 us
+  WAIT(frame)                  -> WAIT(void)                    x16     med     1.6 us  max    29.2 us
+  WAIT(void)                   -> PROGRESS(ingest)              x3      med    23.8 us  max    38.5 us
+  WAIT(void)                   -> RUN(ingest)                   x481    med     1.3 us  max    15.6 us
+  WAIT(void)                   -> RUN(sweep)                    x21     med     2.2 us  max    22.4 us
+  WAIT(void)                   -> WAIT(frame)                   x26     med     2.4 us  max    19.9 us
+=== h0:w3 (bench_slow_iter::Solver) ===
+  INIT                         -> RUN(ingest)                   x1      med     0.0 us  max     0.0 us
+  PROGRESS(ingest)             -> RUN(emit)                     x467    med     1.6 us  max    29.1 us
+  PROGRESS(ingest)             -> RUN(ingest)                   x18     med     1.8 us  max    47.0 us
+  PROGRESS(ingest)             -> RUN(sweep)                    x14     med     1.8 us  max    39.9 us
+  PROGRESS(sweep)              -> RUN(emit)                     x13     med    29.1 us  max  3198.5 us
+  PROGRESS(sweep)              -> RUN(fin)                      x1      med   895.2 us  max   895.2 us
+  PROGRESS(sweep)              -> RUN(ingest)                   x481    med    11.2 us  max  7333.9 us
+  RUN(emit)                    -> PROGRESS(ingest)              x3      med     0.7 us  max     1.2 us
+  RUN(emit)                    -> RUN(ingest)                   x67     med     2.7 us  max  5797.7 us
+  RUN(emit)                    -> WAIT(void)                    x424    med     4.4 us  max    69.8 us
+  RUN(fin)                     -> DONE(fin)                     x1      med    21.3 us  max    21.3 us
+  RUN(ingest)                  -> PROGRESS(ingest)              x490    med     4.7 us  max    38.0 us
+  RUN(ingest)                  -> RUN(emit)                     x8      med    32.8 us  max  2084.1 us
+  RUN(ingest)                  -> WAIT(frame)                   x3421   med     0.7 us  max    72.0 us
+  RUN(ingest)                  -> WAIT(void)                    x37     med     1.8 us  max   103.4 us
+  RUN(sweep)                   -> PROGRESS(sweep)               x495    med  2739.8 us  max 15015.1 us
+  RUN(sweep)                   -> WAIT(void)                    x2982   med     0.4 us  max    17.9 us
+  WAIT(frame)                  -> RUN(emit)                     x6      med     1.9 us  max     7.8 us
+  WAIT(frame)                  -> RUN(ingest)                   x2      med     9.6 us  max    17.3 us
+  WAIT(frame)                  -> RUN(sweep)                    x3416   med     1.4 us  max  1992.9 us
+  WAIT(frame)                  -> WAIT(void)                    x33     med     3.5 us  max   537.5 us
+  WAIT(void)                   -> PROGRESS(ingest)              x6      med  1467.6 us  max  3107.6 us
+  WAIT(void)                   -> RUN(ingest)                   x3387   med     1.4 us  max  2999.4 us
+  WAIT(void)                   -> RUN(sweep)                    x47     med     2.9 us  max    24.1 us
+  WAIT(void)                   -> WAIT(frame)                   x36     med     1.8 us  max   115.8 us
+=== observed communication edges ===
+  h0 w0 -> Leader [Report]: 9 frame(s)
+  h0 w0 -> w1 [Block]: 64 frame(s)
+  h0 w0 -> w2 [Block]: 64 frame(s)
+  h0 w0 -> w3 [Block]: 64 frame(s)
+  h0 w1 -> Leader [Report]: 71 frame(s)
+  h0 w1 -> w0 [Block]: 561 frame(s)
+  h0 w1 -> w2 [Block]: 561 frame(s)
+  h0 w1 -> w3 [Block]: 561 frame(s)
+  h0 w2 -> Leader [Report]: 67 frame(s)
+  h0 w2 -> w0 [Block]: 531 frame(s)
+  h0 w2 -> w1 [Block]: 531 frame(s)
+  h0 w2 -> w3 [Block]: 531 frame(s)
+  h0 w3 -> Leader [Report]: 62 frame(s)
+  h0 w3 -> w0 [Block]: 494 frame(s)
+  h0 w3 -> w1 [Block]: 494 frame(s)
+  h0 w3 -> w2 [Block]: 494 frame(s)

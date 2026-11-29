@@ -1,0 +1,4 @@
+trame verify: lab/stale/dumps/iter-k8
+  5 file(s), 58883 record(s), manifests for hosts [0], epsilon 100 us across files
+  13710 starts, 13710 ends, 5159 sends, 0 full, 3264 receives, 0 edits, 1 stops
+verdict: VERIFIED (no violation the dump can prove)

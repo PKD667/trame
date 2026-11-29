@@ -1,0 +1,30 @@
+trame diagnose: lab/stale/dumps/pipe-k8
+  hosts [0], 5 file(s), 3844567 record(s), span 877.360 ms
+  manifests: ['manifest-h0.json']
+  JOIN reached
+
+== 1. FATAL EVENTS: none
+
+== 2. HANG ANALYSIS (agents blocked at the dump's end)
+  none — every agent ended
+
+== 3. BACKPRESSURE (SEND_FULL ratios)
+  - host 0 w0 route w0->w1 (Token): 51577/52377 sends hit a full route (98%), cap 8
+      hint: route capacity 8: raise cap, or check the receiver's throughput
+  - host 0 w2 route w2->w3 (Token): 24139/24939 sends hit a full route (97%), cap 8
+      hint: route capacity 8: raise cap, or check the receiver's throughput
+  - host 0 w1 route w1->w2 (Token): 15913/16713 sends hit a full route (95%), cap 8
+      hint: route capacity 8: raise cap, or check the receiver's throughput
+  - host 0 w3 route w3->Leader (Token): 645/1445 sends hit a full route (45%), cap 8
+      hint: route capacity 8: raise cap, or check the receiver's throughput
+
+== 4. STARVATION & BUSY-POLLING
+  none
+
+== 5. CROSS-HOST STALLS
+  none
+
+== 6. EDIT PAUSES
+  none
+
+verdict: CLEAN (exit 0)

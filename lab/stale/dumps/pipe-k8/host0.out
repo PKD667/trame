@@ -1,0 +1,10 @@
+# bench_slow_pipe N=800 WORK=3500 SLOW=1 K=8 CAP=8 LOSSY=false HOSTS=1 STAGES=0..3
+w	toks	gaps	missing	sent	spins	fulls
+0	800	0	0	800	2800000	51577
+1	800	0	0	800	22400000	15913
+2	800	0	0	800	2800000	24139
+3	800	0	0	800	2800000	645
+sink	800	0	0
+wall_s	0.717986
+throughput_tok_s	1114.2
+outcome	returned

@@ -1,0 +1,219 @@
+=== h0:w0 (bench_slow_pipe::Stage) ===
+  DONE(recv_tok)               -> RUN(send_tok)                 x1      med     1.8 us  max     1.8 us
+  DONE(report)                 -> RUN(send_tok)                 x1      med     3.6 us  max     3.6 us
+  DONE(work_step)              -> RUN(send_tok)                 x1      med     1.7 us  max     1.7 us
+  INIT                         -> RUN(recv_tok)                 x1      med     0.0 us  max     0.0 us
+  PROGRESS(recv_tok)           -> RUN(recv_tok)                 x619    med     1.4 us  max     2.7 us
+  PROGRESS(recv_tok)           -> RUN(report)                   x100    med     1.5 us  max     2.1 us
+  PROGRESS(recv_tok)           -> RUN(send_tok)                 x67     med     1.6 us  max     1.9 us
+  PROGRESS(recv_tok)           -> RUN(work_step)                x5      med     1.8 us  max     3.2 us
+  PROGRESS(recv_tok)           -> WAIT(room[w0->w1 (Token)])    x2      med     0.4 us  max     0.8 us
+  PROGRESS(send_tok)           -> RUN(recv_tok)                 x43     med     1.4 us  max     7.0 us
+  PROGRESS(send_tok)           -> RUN(report)                   x33     med     1.6 us  max    23.9 us
+  PROGRESS(send_tok)           -> RUN(send_tok)                 x27     med     1.5 us  max     6.3 us
+  PROGRESS(send_tok)           -> RUN(work_step)                x680    med     1.5 us  max    23.5 us
+  PROGRESS(send_tok)           -> WAIT(void)                    x17     med     0.1 us  max    12.1 us
+  PROGRESS(work_step)          -> RUN(recv_tok)                 x740    med     1.7 us  max    61.4 us
+  PROGRESS(work_step)          -> RUN(report)                   x53     med     2.2 us  max    25.2 us
+  PROGRESS(work_step)          -> RUN(send_tok)                 x7      med     1.6 us  max     2.6 us
+  RUN(recv_tok)                -> DONE(recv_tok)                x1      med     0.5 us  max     0.5 us
+  RUN(recv_tok)                -> PROGRESS(recv_tok)            x791    med     0.3 us  max     1.7 us
+  RUN(recv_tok)                -> PROGRESS(send_tok)            x16     med     0.4 us  max     0.5 us
+  RUN(recv_tok)                -> RUN(send_tok)                 x1831   med     0.4 us  max   749.5 us
+  RUN(recv_tok)                -> WAIT(room[w0->w1 (Token)])    x3640   med     0.3 us  max     1.0 us
+  RUN(recv_tok)                -> WAIT(void)                    x107021  med     0.4 us  max   145.9 us
+  RUN(report)                  -> DONE(report)                  x1      med    15.9 us  max    15.9 us
+  RUN(report)                  -> WAIT(void)                    x18138  med     0.4 us  max  2867.4 us
+  RUN(send_tok)                -> DONE(send_tok)                x1      med     0.4 us  max     0.4 us
+  RUN(send_tok)                -> PROGRESS(recv_tok)            x1      med     0.1 us  max     0.1 us
+  RUN(send_tok)                -> PROGRESS(send_tok)            x699    med     0.9 us  max   493.9 us
+  RUN(send_tok)                -> RUN(recv_tok)                 x3936   med     0.4 us  max    75.4 us
+  RUN(send_tok)                -> WAIT(room[w0->w1 (Token)])    x45945  med     0.6 us  max    43.6 us
+  RUN(send_tok)                -> WAIT(void)                    x2491   med     0.1 us  max     0.9 us
+  RUN(work_step)               -> DONE(work_step)               x1      med     0.4 us  max     0.4 us
+  RUN(work_step)               -> PROGRESS(work_step)           x800    med    15.7 us  max  2986.2 us
+  RUN(work_step)               -> WAIT(void)                    x143524  med     0.4 us  max   254.5 us
+  WAIT(room[w0->w1 (Token)])   -> PROGRESS(recv_tok)            x1      med     0.3 us  max     0.3 us
+  WAIT(room[w0->w1 (Token)])   -> RUN(recv_tok)                 x832    med     0.3 us  max    48.1 us
+  WAIT(room[w0->w1 (Token)])   -> RUN(report)                   x3444   med     1.5 us  max    33.4 us
+  WAIT(room[w0->w1 (Token)])   -> RUN(send_tok)                 x5      med     1.6 us  max    24.3 us
+  WAIT(room[w0->w1 (Token)])   -> RUN(work_step)                x43623  med     1.4 us  max  2202.3 us
+  WAIT(room[w0->w1 (Token)])   -> WAIT(void)                    x3672   med     0.2 us  max   249.0 us
+  WAIT(void)                   -> PROGRESS(send_tok)            x85     med     0.2 us  max   669.6 us
+  WAIT(void)                   -> RUN(recv_tok)                 x107129  med     1.4 us  max  2489.2 us
+  WAIT(void)                   -> RUN(report)                   x14509  med     1.5 us  max   222.0 us
+  WAIT(void)                   -> RUN(send_tok)                 x51133  med     1.4 us  max   587.6 us
+  WAIT(void)                   -> RUN(work_step)                x100017  med     1.4 us  max  2875.7 us
+  WAIT(void)                   -> WAIT(room[w0->w1 (Token)])    x1990   med     0.6 us  max    24.7 us
+=== h0:w1 (bench_slow_pipe::Stage) ===
+  DONE(recv_tok)               -> RUN(send_tok)                 x1      med     1.5 us  max     1.5 us
+  DONE(report)                 -> RUN(send_tok)                 x1      med     3.4 us  max     3.4 us
+  DONE(send_tok)               -> RUN(work_step)                x1      med     1.5 us  max     1.5 us
+  INIT                         -> RUN(recv_tok)                 x1      med     0.0 us  max     0.0 us
+  PROGRESS(recv_tok)           -> RUN(recv_tok)                 x27     med     1.5 us  max     1.7 us
+  PROGRESS(recv_tok)           -> RUN(report)                   x487    med     1.5 us  max     8.3 us
+  PROGRESS(recv_tok)           -> RUN(send_tok)                 x250    med     1.5 us  max   138.5 us
+  PROGRESS(recv_tok)           -> RUN(work_step)                x3      med     1.7 us  max  2448.7 us
+  PROGRESS(recv_tok)           -> WAIT(void)                    x1      med     0.6 us  max     0.6 us
+  PROGRESS(send_tok)           -> RUN(recv_tok)                 x584    med     1.6 us  max    58.6 us
+  PROGRESS(send_tok)           -> RUN(report)                   x116    med     1.6 us  max     9.1 us
+  PROGRESS(send_tok)           -> RUN(send_tok)                 x57     med     1.5 us  max     1.7 us
+  PROGRESS(send_tok)           -> RUN(work_step)                x43     med     1.6 us  max     1.7 us
+  PROGRESS(work_step)          -> RUN(recv_tok)                 x158    med     1.7 us  max    60.5 us
+  PROGRESS(work_step)          -> RUN(report)                   x9      med     1.9 us  max    23.1 us
+  PROGRESS(work_step)          -> RUN(send_tok)                 x633    med     1.7 us  max   185.1 us
+  RUN(recv_tok)                -> DONE(recv_tok)                x1      med     1.0 us  max     1.0 us
+  RUN(recv_tok)                -> PROGRESS(recv_tok)            x764    med     1.1 us  max    89.4 us
+  RUN(recv_tok)                -> RUN(send_tok)                 x50     med     0.5 us  max    15.9 us
+  RUN(recv_tok)                -> WAIT(frame)                   x173392  med     0.4 us  max  2106.3 us
+  RUN(recv_tok)                -> WAIT(room[w1->w2 (Token)])    x74     med     0.3 us  max     0.5 us
+  RUN(recv_tok)                -> WAIT(void)                    x215    med     0.1 us  max     0.6 us
+  RUN(report)                  -> DONE(report)                  x1      med    28.0 us  max    28.0 us
+  RUN(report)                  -> WAIT(void)                    x29781  med     0.4 us  max    79.9 us
+  RUN(send_tok)                -> DONE(send_tok)                x1      med     0.4 us  max     0.4 us
+  RUN(send_tok)                -> PROGRESS(recv_tok)            x1      med     0.6 us  max     0.6 us
+  RUN(send_tok)                -> PROGRESS(send_tok)            x799    med     1.0 us  max    19.4 us
+  RUN(send_tok)                -> RUN(recv_tok)                 x317    med     0.4 us  max   232.9 us
+  RUN(send_tok)                -> WAIT(frame)                   x41     med     0.0 us  max     0.3 us
+  RUN(send_tok)                -> WAIT(room[w1->w2 (Token)])    x15793  med     0.7 us  max    55.0 us
+  RUN(send_tok)                -> WAIT(void)                    x19890  med     0.4 us  max    79.0 us
+  RUN(work_step)               -> DONE(work_step)               x1      med     0.4 us  max     0.4 us
+  RUN(work_step)               -> PROGRESS(work_step)           x800    med   123.5 us  max   908.8 us
+  RUN(work_step)               -> WAIT(void)                    x39099  med     0.4 us  max   761.1 us
+  WAIT(frame)                  -> PROGRESS(send_tok)            x1      med     1.1 us  max     1.1 us
+  WAIT(frame)                  -> RUN(recv_tok)                 x122177  med     1.5 us  max  2924.2 us
+  WAIT(frame)                  -> RUN(report)                   x22354  med     1.5 us  max   507.3 us
+  WAIT(frame)                  -> RUN(send_tok)                 x535    med     1.5 us  max    12.4 us
+  WAIT(frame)                  -> RUN(work_step)                x28592  med     1.5 us  max   573.2 us
+  WAIT(frame)                  -> WAIT(room[w1->w2 (Token)])    x46     med     0.7 us  max   120.3 us
+  WAIT(frame)                  -> WAIT(void)                    x22     med     0.5 us  max     8.5 us
+  WAIT(room[w1->w2 (Token)])   -> RUN(recv_tok)                 x5139   med     1.5 us  max   104.7 us
+  WAIT(room[w1->w2 (Token)])   -> RUN(report)                   x415    med     1.5 us  max    69.6 us
+  WAIT(room[w1->w2 (Token)])   -> RUN(work_step)                x10281  med     1.5 us  max   142.7 us
+  WAIT(room[w1->w2 (Token)])   -> WAIT(frame)                   x78     med     0.2 us  max     9.0 us
+  WAIT(void)                   -> PROGRESS(recv_tok)            x3      med     0.6 us  max     2.1 us
+  WAIT(void)                   -> RUN(recv_tok)                 x46093  med     1.5 us  max  1249.8 us
+  WAIT(void)                   -> RUN(report)                   x6401   med     1.5 us  max  2305.4 us
+  WAIT(void)                   -> RUN(send_tok)                 x35315  med     1.5 us  max   843.8 us
+  WAIT(void)                   -> RUN(work_step)                x980    med     1.4 us  max    40.3 us
+  WAIT(void)                   -> WAIT(frame)                   x216    med     0.4 us  max    64.1 us
+=== h0:w2 (bench_slow_pipe::Stage) ===
+  DONE(recv_tok)               -> RUN(work_step)                x1      med     1.2 us  max     1.2 us
+  DONE(report)                 -> RUN(send_tok)                 x1      med     2.6 us  max     2.6 us
+  DONE(send_tok)               -> RUN(recv_tok)                 x1      med     1.2 us  max     1.2 us
+  INIT                         -> RUN(recv_tok)                 x1      med     0.0 us  max     0.0 us
+  PROGRESS(recv_tok)           -> RUN(recv_tok)                 x8      med     1.4 us  max     1.7 us
+  PROGRESS(recv_tok)           -> RUN(report)                   x141    med     1.5 us  max    41.8 us
+  PROGRESS(recv_tok)           -> RUN(send_tok)                 x128    med     1.5 us  max    49.6 us
+  PROGRESS(recv_tok)           -> RUN(work_step)                x471    med     1.6 us  max   123.6 us
+  PROGRESS(recv_tok)           -> WAIT(room[w2->w3 (Token)])    x1      med     9.8 us  max     9.8 us
+  PROGRESS(recv_tok)           -> WAIT(void)                    x9      med     0.5 us  max   545.5 us
+  PROGRESS(send_tok)           -> PROGRESS(recv_tok)            x1      med    20.1 us  max    20.1 us
+  PROGRESS(send_tok)           -> RUN(recv_tok)                 x85     med     1.5 us  max     1.9 us
+  PROGRESS(send_tok)           -> RUN(report)                   x378    med     1.5 us  max   103.3 us
+  PROGRESS(send_tok)           -> RUN(send_tok)                 x127    med     1.4 us  max    50.2 us
+  PROGRESS(send_tok)           -> RUN(work_step)                x207    med     1.5 us  max    73.4 us
+  PROGRESS(send_tok)           -> WAIT(frame)                   x2      med     4.5 us  max     8.7 us
+  PROGRESS(work_step)          -> RUN(recv_tok)                 x239    med     1.6 us  max    35.1 us
+  PROGRESS(work_step)          -> RUN(report)                   x97     med     1.8 us  max    45.6 us
+  PROGRESS(work_step)          -> RUN(send_tok)                 x464    med     1.8 us  max   117.6 us
+  RUN(recv_tok)                -> DONE(recv_tok)                x1      med     0.7 us  max     0.7 us
+  RUN(recv_tok)                -> PROGRESS(recv_tok)            x690    med     1.3 us  max     7.0 us
+  RUN(recv_tok)                -> PROGRESS(send_tok)            x1      med     0.6 us  max     0.6 us
+  RUN(recv_tok)                -> RUN(send_tok)                 x1380   med     0.5 us  max  2908.0 us
+  RUN(recv_tok)                -> WAIT(frame)                   x67002  med     0.4 us  max   873.5 us
+  RUN(recv_tok)                -> WAIT(room[w2->w3 (Token)])    x38     med     0.4 us  max     0.7 us
+  RUN(recv_tok)                -> WAIT(void)                    x823    med     0.1 us  max     0.9 us
+  RUN(report)                  -> DONE(report)                  x1      med    14.7 us  max    14.7 us
+  RUN(report)                  -> WAIT(void)                    x24099  med     0.4 us  max   802.9 us
+  RUN(send_tok)                -> DONE(send_tok)                x1      med     0.3 us  max     0.3 us
+  RUN(send_tok)                -> PROGRESS(recv_tok)            x7      med     0.1 us  max     0.5 us
+  RUN(send_tok)                -> PROGRESS(send_tok)            x796    med     1.0 us  max    12.2 us
+  RUN(send_tok)                -> RUN(recv_tok)                 x884    med     0.4 us  max  1569.7 us
+  RUN(send_tok)                -> WAIT(frame)                   x1104   med     0.3 us  max     0.9 us
+  RUN(send_tok)                -> WAIT(room[w2->w3 (Token)])    x24054  med     0.7 us  max    38.2 us
+  RUN(send_tok)                -> WAIT(void)                    x54672  med     0.4 us  max   434.2 us
+  RUN(work_step)               -> DONE(work_step)               x1      med     0.3 us  max     0.3 us
+  RUN(work_step)               -> PROGRESS(work_step)           x800    med    15.6 us  max   207.8 us
+  RUN(work_step)               -> WAIT(void)                    x125611  med     0.4 us  max  2898.6 us
+  WAIT(frame)                  -> PROGRESS(send_tok)            x3      med     0.8 us  max     1.8 us
+  WAIT(frame)                  -> RUN(recv_tok)                 x10367  med     1.4 us  max  4185.1 us
+  WAIT(frame)                  -> RUN(report)                   x2536   med     1.4 us  max    72.5 us
+  WAIT(frame)                  -> RUN(send_tok)                 x922    med     1.4 us  max   192.8 us
+  WAIT(frame)                  -> RUN(work_step)                x54228  med     1.5 us  max  2558.3 us
+  WAIT(frame)                  -> WAIT(room[w2->w3 (Token)])    x46     med     0.5 us  max  2889.7 us
+  WAIT(frame)                  -> WAIT(void)                    x1074   med     0.2 us  max   203.5 us
+  WAIT(room[w2->w3 (Token)])   -> PROGRESS(recv_tok)            x1      med   589.1 us  max   589.1 us
+  WAIT(room[w2->w3 (Token)])   -> RUN(recv_tok)                 x1254   med     1.5 us  max    15.3 us
+  WAIT(room[w2->w3 (Token)])   -> RUN(report)                   x353    med     1.6 us  max    23.9 us
+  WAIT(room[w2->w3 (Token)])   -> RUN(work_step)                x22491  med     1.5 us  max  3394.9 us
+  WAIT(room[w2->w3 (Token)])   -> WAIT(frame)                   x40     med     0.5 us  max  2865.1 us
+  WAIT(void)                   -> PROGRESS(recv_tok)            x59     med     0.9 us  max     5.7 us
+  WAIT(void)                   -> RUN(recv_tok)                 x57096  med     1.4 us  max  3407.3 us
+  WAIT(void)                   -> RUN(report)                   x20595  med     1.5 us  max  2067.7 us
+  WAIT(void)                   -> RUN(send_tok)                 x78496  med     1.4 us  max  3935.3 us
+  WAIT(void)                   -> RUN(work_step)                x49014  med     1.4 us  max   985.7 us
+  WAIT(void)                   -> WAIT(frame)                   x1028   med     0.7 us  max   842.6 us
+=== h0:w3 (bench_slow_pipe::Stage) ===
+  DONE(recv_tok)               -> RUN(send_tok)                 x1      med     1.2 us  max     1.2 us
+  DONE(report)                 -> RUN(recv_tok)                 x1      med     3.5 us  max     3.5 us
+  DONE(send_tok)               -> RUN(work_step)                x1      med     1.2 us  max     1.2 us
+  INIT                         -> RUN(recv_tok)                 x1      med     0.0 us  max     0.0 us
+  PROGRESS(recv_tok)           -> PROGRESS(send_tok)            x5      med     6.8 us  max    20.2 us
+  PROGRESS(recv_tok)           -> RUN(recv_tok)                 x76     med     1.5 us  max    16.9 us
+  PROGRESS(recv_tok)           -> RUN(report)                   x231    med     1.5 us  max     7.4 us
+  PROGRESS(recv_tok)           -> RUN(send_tok)                 x15     med     1.5 us  max     1.6 us
+  PROGRESS(recv_tok)           -> RUN(work_step)                x422    med     1.6 us  max   168.0 us
+  PROGRESS(recv_tok)           -> WAIT(void)                    x7      med     0.2 us  max    35.9 us
+  PROGRESS(send_tok)           -> PROGRESS(recv_tok)            x8      med     9.9 us  max   473.2 us
+  PROGRESS(send_tok)           -> RUN(recv_tok)                 x41     med     1.5 us  max     5.9 us
+  PROGRESS(send_tok)           -> RUN(report)                   x364    med     2.3 us  max   107.5 us
+  PROGRESS(send_tok)           -> RUN(send_tok)                 x5      med     1.5 us  max     1.6 us
+  PROGRESS(send_tok)           -> RUN(work_step)                x360    med    21.7 us  max    70.4 us
+  PROGRESS(send_tok)           -> WAIT(frame)                   x22     med     5.8 us  max  1923.9 us
+  PROGRESS(work_step)          -> RUN(recv_tok)                 x214    med     1.7 us  max    23.7 us
+  PROGRESS(work_step)          -> RUN(report)                   x269    med     1.7 us  max    28.3 us
+  PROGRESS(work_step)          -> RUN(send_tok)                 x316    med     1.6 us  max   233.9 us
+  PROGRESS(work_step)          -> RUN(work_step)                x1      med     1.6 us  max     1.6 us
+  RUN(recv_tok)                -> DONE(recv_tok)                x1      med     1.1 us  max     1.1 us
+  RUN(recv_tok)                -> PROGRESS(recv_tok)            x673    med     1.2 us  max    10.1 us
+  RUN(recv_tok)                -> PROGRESS(send_tok)            x26     med     8.3 us  max    44.5 us
+  RUN(recv_tok)                -> RUN(send_tok)                 x2188   med     0.4 us  max   344.3 us
+  RUN(recv_tok)                -> WAIT(frame)                   x100392  med     0.4 us  max  3026.4 us
+  RUN(recv_tok)                -> WAIT(void)                    x1463   med     0.0 us  max     0.9 us
+  RUN(report)                  -> DONE(report)                  x1      med     2.2 us  max     2.2 us
+  RUN(report)                  -> WAIT(void)                    x28719  med     0.4 us  max   106.0 us
+  RUN(send_tok)                -> DONE(send_tok)                x1      med     0.3 us  max     0.3 us
+  RUN(send_tok)                -> PROGRESS(recv_tok)            x9      med     0.2 us  max     0.9 us
+  RUN(send_tok)                -> PROGRESS(send_tok)            x530    med    18.6 us  max  2884.6 us
+  RUN(send_tok)                -> RUN(recv_tok)                 x1706   med     0.4 us  max  2928.1 us
+  RUN(send_tok)                -> WAIT(frame)                   x1848   med     0.3 us  max    29.3 us
+  RUN(send_tok)                -> WAIT(room[w3->Leader (Token)])  x645    med     0.8 us  max    19.2 us
+  RUN(send_tok)                -> WAIT(void)                    x42413  med     0.4 us  max    43.1 us
+  RUN(work_step)               -> DONE(work_step)               x1      med     0.3 us  max     0.3 us
+  RUN(work_step)               -> PROGRESS(work_step)           x800    med    15.7 us  max   446.9 us
+  RUN(work_step)               -> WAIT(void)                    x135960  med     0.4 us  max   218.9 us
+  WAIT(frame)                  -> PROGRESS(send_tok)            x239    med     6.8 us  max    42.5 us
+  WAIT(frame)                  -> RUN(recv_tok)                 x4958   med     1.4 us  max   120.5 us
+  WAIT(frame)                  -> RUN(report)                   x1861   med     1.5 us  max    17.5 us
+  WAIT(frame)                  -> RUN(send_tok)                 x330    med     0.4 us  max    24.6 us
+  WAIT(frame)                  -> RUN(work_step)                x94775  med     1.4 us  max  2894.8 us
+  WAIT(frame)                  -> WAIT(void)                    x1823   med     0.2 us  max    13.9 us
+  WAIT(room[w3->Leader (Token)]) -> RUN(recv_tok)                 x77     med     1.6 us  max     1.9 us
+  WAIT(room[w3->Leader (Token)]) -> RUN(report)                   x29     med     1.6 us  max     1.9 us
+  WAIT(room[w3->Leader (Token)]) -> RUN(work_step)                x539    med     1.6 us  max    73.9 us
+  WAIT(void)                   -> PROGRESS(recv_tok)            x66     med     1.0 us  max     2.6 us
+  WAIT(void)                   -> RUN(recv_tok)                 x97669  med     1.4 us  max  2129.9 us
+  WAIT(void)                   -> RUN(report)                   x25966  med     1.5 us  max  2947.6 us
+  WAIT(void)                   -> RUN(send_tok)                 x44297  med     1.4 us  max  2008.4 us
+  WAIT(void)                   -> RUN(work_step)                x40663  med     1.4 us  max  1144.9 us
+  WAIT(void)                   -> WAIT(frame)                   x1724   med     0.7 us  max    70.9 us
+=== observed communication edges ===
+  h0 w0 -> Leader [Stats]: 1 frame(s)
+  h0 w0 -> w1 [Token]: 800 frame(s)
+  h0 w1 -> Leader [Stats]: 1 frame(s)
+  h0 w1 -> w2 [Token]: 800 frame(s)
+  h0 w2 -> Leader [Stats]: 1 frame(s)
+  h0 w2 -> w3 [Token]: 800 frame(s)
+  h0 w3 -> Leader [Stats]: 1 frame(s)
+  h0 w3 -> Leader [Token]: 800 frame(s)

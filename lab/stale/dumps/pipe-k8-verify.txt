@@ -1,0 +1,4 @@
+trame verify: lab/stale/dumps/pipe-k8
+  5 file(s), 3844567 record(s), manifests for hosts [0], epsilon 100 us across files
+  1229198 starts, 1229198 ends, 3204 sends, 92274 full, 2400 receives, 0 edits, 0 stops
+verdict: VERIFIED (no violation the dump can prove)

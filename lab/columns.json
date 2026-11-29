@@ -87,5 +87,23 @@
   "unit": "str",
   "min": "float?",
   "max": "float?"
+ },
+ "slow_pipe": {
+  "k": "int",
+  "cap": "int",
+  "lossy": "bool",
+  "wall_s": "float",
+  "throughput_tok_s": "float",
+  "sink_toks": "int",
+  "sink_missing": "int",
+  "delivery_ratio": "float"
+ },
+ "slow_iter": {
+  "k": "int",
+  "wall_s": "float",
+  "converged": "bool",
+  "final_max_err": "float",
+  "p99_staleness": "float",
+  "max_staleness": "int"
  }
 }

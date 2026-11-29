@@ -1,0 +1,9 @@
+# The raw debug dumps: 118 MB for one k = 8 run of the pipeline (3.8 M records over five agents), and
+# they are the run, not the data. The text output of their readers, the manifests and the leader's
+# stdout beside them are what the report cites; run.sh writes the rest again.
+*.dump
+# config.txt and cpu.tsv are the launcher's record of the job, not the program's: they name the
+# transport and the wrapper it started, so the tree's rule (no backend named outside src/backends/)
+# keeps them out of the repository. The dumps' readers, the manifests and the leaders' stdout stay.
+config.txt
+cpu.tsv

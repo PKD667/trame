@@ -1,0 +1,23 @@
+trame diagnose: lab/stale/dumps/iter-k8
+  hosts [0], 5 file(s), 58883 record(s), span 1655.680 ms
+  manifests: ['manifest-h0.json']
+  JOIN reached
+
+== 1. FATAL EVENTS: none
+
+== 2. HANG ANALYSIS (agents blocked at the dump's end)
+  none — every agent ended
+
+== 3. BACKPRESSURE (SEND_FULL ratios)
+  none — no SEND_FULL anywhere
+
+== 4. STARVATION & BUSY-POLLING
+  - host 0: workers of state bench_slow_iter::Solver are imbalanced: w0 at 84 steps/s vs w3 at 2547 steps/s (30.2x) — check what w0 waits on above
+
+== 5. CROSS-HOST STALLS
+  none
+
+== 6. EDIT PAUSES
+  none
+
+verdict: CLEAN (exit 0)

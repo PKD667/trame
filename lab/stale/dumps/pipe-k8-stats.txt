@@ -1,0 +1,68 @@
+file h0-r0.dump: rank 0 host 0 1037294 record(s), arena 268435456 bytes, t0 1795895178246718615
+file h0-r1.dump: rank 1 host 0 860041 record(s), arena 268435456 bytes, t0 1795895178249464388
+file h0-r2.dump: rank 2 host 0 954637 record(s), arena 268435456 bytes, t0 1795895178250462154
+file h0-r3.dump: rank 3 host 0 988120 record(s), arena 268435456 bytes, t0 1795895178235567829
+file h0-r4.dump: rank 4 host 0 4475 record(s), arena 268435456 bytes, t0 1795895178225444315
+
+per op:
+  EPOCH_BUMP         6412
+  JOIN                  1
+  LEADER_RECV        3670
+  RECV_HIT           2400
+  RECV_MISS         58503
+  SEND               3204
+  SEND_FULL         92274
+  STEP_END        1229198
+  STEP_START      1229198
+  WAIT            1219707
+
+per agent (host, rank, agent): records, worker
+  host 0 rank 0 agent 0:     517684  w0 bench_slow_pipe::Stage
+  host 0 rank 0 agent 1:     519610  w0 bench_slow_pipe::Stage
+  host 0 rank 1 agent 0:     418178  w1 bench_slow_pipe::Stage
+  host 0 rank 1 agent 1:     441863  w1 bench_slow_pipe::Stage
+  host 0 rank 2 agent 0:     474862  w2 bench_slow_pipe::Stage
+  host 0 rank 2 agent 1:     479775  w2 bench_slow_pipe::Stage
+  host 0 rank 3 agent 0:     494214  w3 bench_slow_pipe::Stage
+  host 0 rank 3 agent 1:     493906  w3 bench_slow_pipe::Stage
+  host 0 rank 4 agent 0:       4475  leader
+
+longest WAIT intervals (WAIT to the agent's wake): 1219706 in total
+  12.752 ms  host 0 rank 2 agent 1  waited on room[w2->w3 (Token)] at t+247.671 ms, wake STEP_START
+  11.482 ms  host 0 rank 0 agent 0  waited on void at t+557.644 ms, wake STEP_START
+  9.158 ms  host 0 rank 2 agent 1  waited on room[w2->w3 (Token)] at t+338.814 ms, wake STEP_START
+  8.787 ms  host 0 rank 3 agent 1  waited on frame at t+479.462 ms, wake STEP_START
+  8.670 ms  host 0 rank 2 agent 0  waited on frame at t+256.238 ms, wake STEP_START
+  8.597 ms  host 0 rank 2 agent 1  waited on void at t+541.252 ms, wake STEP_START
+  8.519 ms  host 0 rank 2 agent 1  waited on frame at t+383.677 ms, wake STEP_START
+  8.179 ms  host 0 rank 2 agent 1  waited on void at t+263.267 ms, wake STEP_START
+  7.607 ms  host 0 rank 2 agent 0  waited on void at t+373.159 ms, wake STEP_START
+  7.350 ms  host 0 rank 0 agent 1  waited on void at t+477.033 ms, wake STEP_START
+  still waiting at the dump's end (1):
+    host 0 rank 0 agent 1  waited on room[w0->w1 (Token)] at t+723.305 ms
+
+SEND_FULL counts: 92274 in total (3204 SEND not full)
+  host 0 rank 0 agent 0 route w0->w1 (Token) cap 8: 26218 full / 26621 sends
+  host 0 rank 0 agent 1 route w0->w1 (Token) cap 8: 25359 full / 25756 sends
+  host 0 rank 2 agent 0 route w2->w3 (Token) cap 8: 12165 full / 12548 sends
+  host 0 rank 2 agent 1 route w2->w3 (Token) cap 8: 11974 full / 12391 sends
+  host 0 rank 1 agent 1 route w1->w2 (Token) cap 8: 8311 full / 8733 sends
+  host 0 rank 1 agent 0 route w1->w2 (Token) cap 8: 7602 full / 7980 sends
+  host 0 rank 3 agent 1 route w3->Leader (Token) cap 8: 608 full / 980 sends
+  host 0 rank 3 agent 0 route w3->Leader (Token) cap 8: 37 full / 465 sends
+
+longest PEER_* gaps (between consecutive peer events of a rank): 0 in total
+
+EDIT_HOLD -> EDIT pauses: 0 in total
+
+LEADER_SEND: 0 in total, 0 full
+
+per-worker step throughput (steps of one (host, rank, agent)):
+  host 0 rank 0 agent 0 (bench_slow_pipe::Stage): 163966 steps in 709.550 ms (231085 steps/s, 0.004 ms/step)
+  host 0 rank 0 agent 1 (bench_slow_pipe::Stage): 164871 steps in 706.877 ms (233239 steps/s, 0.004 ms/step)
+  host 0 rank 1 agent 0 (bench_slow_pipe::Stage): 136679 steps in 717.529 ms (190486 steps/s, 0.005 ms/step)
+  host 0 rank 1 agent 1 (bench_slow_pipe::Stage): 144341 steps in 714.379 ms (202051 steps/s, 0.005 ms/step)
+  host 0 rank 2 agent 0 (bench_slow_pipe::Stage): 150457 steps in 717.669 ms (209647 steps/s, 0.005 ms/step)
+  host 0 rank 2 agent 1 (bench_slow_pipe::Stage): 151508 steps in 715.425 ms (211773 steps/s, 0.005 ms/step)
+  host 0 rank 3 agent 0 (bench_slow_pipe::Stage): 158677 steps in 717.718 ms (221086 steps/s, 0.005 ms/step)
+  host 0 rank 3 agent 1 (bench_slow_pipe::Stage): 158699 steps in 717.352 ms (221229 steps/s, 0.005 ms/step)

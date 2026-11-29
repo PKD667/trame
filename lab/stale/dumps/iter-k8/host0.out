@@ -1,0 +1,13 @@
+# bench_slow_iter N=64 SEED=20261128 WORK=680000 SLOW=0 K=8 R=8 ITERS=64 TIME_CAP_S=200 HOSTS=1 WORKERS=0..3
+w	iters	n	neg	mean	p50	p99	max
+0	64	192	189	-222.00	-1	0	0
+1	562	1686	157	89.01	8	256	498
+2	532	1596	412	76.81	1	256	468
+3	495	1485	316	68.87	2	256	431
+converged	1
+conv_iter	16
+conv_s	0.361220
+wall_s	1.591702
+final_max_err	3.816e-17
+timeout	0
+outcome	returned
