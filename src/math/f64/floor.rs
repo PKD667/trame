@@ -13,6 +13,7 @@ fn exponent(x: f64) -> i64 {
 }
 
 /// `x` rounded toward zero. NaN, infinities and integers are returned unchanged; `trunc(-0.3)` is `-0.0`.
+#[inline]
 pub fn trunc(x: f64) -> f64 {
     let e = exponent(x);
     if e >= 52 {
@@ -27,6 +28,7 @@ pub fn trunc(x: f64) -> f64 {
 
 /// The largest integer not above `x`. NaN, infinities and integers are returned unchanged;
 /// `floor(-0.0)` is `-0.0`, and `floor(-0.3)` is `-1.0`.
+#[inline]
 pub fn floor(x: f64) -> f64 {
     let t = trunc(x);
     if x < t { t - 1.0 } else { t }
@@ -34,12 +36,14 @@ pub fn floor(x: f64) -> f64 {
 
 /// The smallest integer not below `x`. NaN, infinities and integers are returned unchanged;
 /// `ceil(-0.3)` is `-0.0`, and `ceil(0.3)` is `1.0`.
+#[inline]
 pub fn ceil(x: f64) -> f64 {
     let t = trunc(x);
     if x > t { t + 1.0 } else { t }
 }
 
 /// The fractional part, `x - trunc(x)`, with the sign of `x`. NaN for an infinity, as std.
+#[inline]
 pub fn fract(x: f64) -> f64 {
     x - trunc(x)
 }
@@ -47,6 +51,7 @@ pub fn fract(x: f64) -> f64 {
 /// Round to the nearest integer, halfway cases to the even neighbour (IEEE `roundToIntegralTiesToEven`).
 /// Adding and subtracting 2^52 rounds a value of size below 2^52 to an integer under round to nearest
 /// even, in plain arithmetic. NaN, infinities and integers are returned unchanged.
+#[inline]
 pub fn round_ties_even(x: f64) -> f64 {
     const TWO52: f64 = 4_503_599_627_370_496.0;
     let a = x.abs();

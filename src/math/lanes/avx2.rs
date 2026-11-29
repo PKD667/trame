@@ -1,3 +1,5 @@
+#![allow(unsafe_op_in_unsafe_fn)] // each unsafe fn body is one target-feature region; its preconditions are on the fn
+
 //! AVX2 + FMA lane versions of `trame::math::f64` (x86-64-v3): four f64 lanes per vector.
 //!
 //! Preconditions. Every `unsafe fn` here needs the CPU to have AVX2 and FMA, which its `target_feature`
@@ -17,6 +19,7 @@
 //! The constants of exp, expm1, ln and log2 are copied from src/math/f64/{exp,expm1,ln,misc}.rs, whose copies are private. The
 //! tests in `super::tests` compare bits with the scalar functions, which pins them.
 
+use crate::math::f32 as s32;
 use crate::math::f64 as s;
 use core::arch::x86_64::*;
 use core::sync::atomic::{AtomicU8, Ordering};
@@ -322,8 +325,10 @@ unsafe fn exp_fast(x: __m256d) -> __m256d {
         // otherwise: k = (INVLN2*x + half) as i32 (truncates), t = k, h = x - t*LN2HI[0], l = t*LN2LO[0].
         let half = sel(neg, pd(-0.5), pd(0.5));
         let prod = _mm256_add_pd(_mm256_mul_pd(pd(EXP_INVLN2), x), half);
-        let k2 = _mm256_cvtepi32_epi64(_mm256_cvttpd_epi32(prod));
-        let t2 = i64_to_f64(k2);
+        let kf32 = _mm256_cvttpd_epi32(prod);
+        let k2 = _mm256_cvtepi32_epi64(kf32);
+        // The convert is exact, one instruction, the same bits as `i64_to_f64` of an i32 value.
+        let t2 = _mm256_cvtepi32_pd(kf32);
         let h2 = _mm256_sub_pd(x, _mm256_mul_pd(t2, pd(EXP_LN2HI[0])));
         let l2 = _mm256_mul_pd(t2, pd(EXP_LN2LO[0]));
 
@@ -344,13 +349,16 @@ unsafe fn exp_fast(x: __m256d) -> __m256d {
         let c = _mm256_sub_pd(xr, _mm256_mul_pd(t, poly));
 
         let xc = _mm256_mul_pd(xr, c);
+        // One division instead of two: `xc / (2.0 - c)` is `-(xc / (c - 2.0))` whenever the divisor
+        // is nonzero, because IEEE division is sign-symmetric, and a zero divisor is impossible here
+        // (`c == 2.0` needs `xr != 0`, since `xr == 0` gives `c == 0`). The sign flip is the division
+        // the scalar's `2.0 - c` branch makes, bit for bit.
+        let d = _mm256_div_pd(xc, _mm256_sub_pd(c, pd(2.0)));
+        let d_flip = _mm256_xor_pd(d, _mm256_set1_pd(-0.0));
         // k == 0: 1 - ((x*c)/(c-2) - x)
-        let v0 = _mm256_sub_pd(pd(1.0), _mm256_sub_pd(_mm256_div_pd(xc, _mm256_sub_pd(c, pd(2.0))), xr));
+        let v0 = _mm256_sub_pd(pd(1.0), _mm256_sub_pd(d, xr));
         // else: y = 1 - ((l - (x*c)/(2-c)) - h), then scaled by 2^k
-        let y = _mm256_sub_pd(
-            pd(1.0),
-            _mm256_sub_pd(_mm256_sub_pd(l_r, _mm256_div_pd(xc, _mm256_sub_pd(pd(2.0), c))), h_r),
-        );
+        let y = _mm256_sub_pd(pd(1.0), _mm256_sub_pd(_mm256_sub_pd(l_r, d_flip), h_r));
         let k_ge = _mm256_cmpgt_epi64(k, ei(-1022)); // k >= -1021
         // Both branches run on every lane, so the discarded one must stay in range: k_hi is 0 where the lo
         // branch is taken, and k_lo is 0 where the hi branch is taken. Otherwise the discarded branch's
@@ -374,9 +382,7 @@ unsafe fn exp_fast(x: __m256d) -> __m256d {
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 pub unsafe fn exp_f64x4(x: __m256d) -> __m256d {
-    unsafe {
-        if exp_in_domain(x) { exp_fast(x) } else { scalar4(x, s::exp) }
-    }
+    unsafe { if exp_in_domain(x) { exp_fast(x) } else { scalar4(x, s::exp) } }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -499,9 +505,7 @@ unsafe fn exp_m1_fast(x: __m256d) -> __m256d {
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 pub unsafe fn exp_m1_f64x4(x: __m256d) -> __m256d {
-    unsafe {
-        if exp_m1_in_domain(x) { exp_m1_fast(x) } else { scalar4(x, s::exp_m1) }
-    }
+    unsafe { if exp_m1_in_domain(x) { exp_m1_fast(x) } else { scalar4(x, s::exp_m1) } }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -564,10 +568,8 @@ unsafe fn ln_fast(x0: __m256d) -> __m256d {
         let small = _mm256_cmpgt_epi64(ei(3), _mm256_and_si256(_mm256_add_epi64(ei(2), hx), ei(0x000f_ffff)));
         let fz = _mm256_cmp_pd::<_CMP_EQ_OQ>(f, pd(0.0));
         let s_fz = sel(fbits(kz), pd(0.0), _mm256_add_pd(dk_hi, dk_lo));
-        let r = _mm256_mul_pd(
-            _mm256_mul_pd(f, f),
-            _mm256_sub_pd(pd(0.5), _mm256_mul_pd(pd(0.333_333_333_333_333_33), f)),
-        );
+        let r =
+            _mm256_mul_pd(_mm256_mul_pd(f, f), _mm256_sub_pd(pd(0.5), _mm256_mul_pd(pd(0.333_333_333_333_333_33), f)));
         let s_kz = _mm256_sub_pd(f, r);
         let s_kn = _mm256_sub_pd(dk_hi, _mm256_sub_pd(_mm256_sub_pd(r, dk_lo), f));
         let s_nz = sel(fbits(kz), s_kz, s_kn);
@@ -579,10 +581,7 @@ unsafe fn ln_fast(x0: __m256d) -> __m256d {
         let w = _mm256_mul_pd(z, z);
         let t1 = _mm256_mul_pd(
             w,
-            _mm256_add_pd(
-                pd(LN_LG2),
-                _mm256_mul_pd(w, _mm256_add_pd(pd(LN_LG4), _mm256_mul_pd(w, pd(LN_LG6)))),
-            ),
+            _mm256_add_pd(pd(LN_LG2), _mm256_mul_pd(w, _mm256_add_pd(pd(LN_LG4), _mm256_mul_pd(w, pd(LN_LG6))))),
         );
         let inner = _mm256_add_pd(pd(LN_LG5), _mm256_mul_pd(w, pd(LN_LG7)));
         let inner = _mm256_add_pd(pd(LN_LG3), _mm256_mul_pd(w, inner));
@@ -594,10 +593,7 @@ unsafe fn ln_fast(x0: __m256d) -> __m256d {
         let hfsq = _mm256_mul_pd(_mm256_mul_pd(pd(0.5), f), f);
         let sr = _mm256_mul_pd(s, _mm256_add_pd(hfsq, r2));
         let p_kz = _mm256_sub_pd(f, _mm256_sub_pd(hfsq, sr));
-        let p_kn = _mm256_sub_pd(
-            dk_hi,
-            _mm256_sub_pd(_mm256_sub_pd(hfsq, _mm256_add_pd(sr, dk_lo)), f),
-        );
+        let p_kn = _mm256_sub_pd(dk_hi, _mm256_sub_pd(_mm256_sub_pd(hfsq, _mm256_add_pd(sr, dk_lo)), f));
         let sfr = _mm256_mul_pd(s, _mm256_sub_pd(f, r2));
         let n_kz = _mm256_sub_pd(f, sfr);
         let n_kn = _mm256_sub_pd(dk_hi, _mm256_sub_pd(_mm256_sub_pd(sfr, dk_lo), f));
@@ -614,9 +610,7 @@ unsafe fn ln_fast(x0: __m256d) -> __m256d {
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 pub unsafe fn ln_f64x4(x: __m256d) -> __m256d {
-    unsafe {
-        if ln_in_domain(x) { ln_fast(x) } else { scalar4(x, s::ln) }
-    }
+    unsafe { if ln_in_domain(x) { ln_fast(x) } else { scalar4(x, s::ln) } }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -796,7 +790,10 @@ unsafe fn log2_fast(x0: __m256d) -> __m256d {
         let s = _mm256_div_pd(f, _mm256_add_pd(pd(2.0), f));
         let z = _mm256_mul_pd(s, s);
         let w = _mm256_mul_pd(z, z);
-        let t1 = _mm256_mul_pd(w, _mm256_add_pd(pd(LN_LG2), _mm256_mul_pd(w, _mm256_add_pd(pd(LN_LG4), _mm256_mul_pd(w, pd(LN_LG6))))));
+        let t1 = _mm256_mul_pd(
+            w,
+            _mm256_add_pd(pd(LN_LG2), _mm256_mul_pd(w, _mm256_add_pd(pd(LN_LG4), _mm256_mul_pd(w, pd(LN_LG6))))),
+        );
         let inner = _mm256_add_pd(pd(LN_LG5), _mm256_mul_pd(w, pd(LN_LG7)));
         let inner = _mm256_add_pd(pd(LN_LG3), _mm256_mul_pd(w, inner));
         let t2 = _mm256_mul_pd(z, _mm256_add_pd(pd(LN_LG1), _mm256_mul_pd(w, inner)));
@@ -807,7 +804,8 @@ unsafe fn log2_fast(x0: __m256d) -> __m256d {
         let h = fbits(_mm256_and_si256(bits(_mm256_sub_pd(f, hfsq)), ei(0xffff_ffff_0000_0000_u64 as i64)));
         let l = _mm256_add_pd(_mm256_sub_pd(_mm256_sub_pd(f, h), hfsq), r);
         let val_hi = _mm256_mul_pd(h, pd(L2_IVLN2HI));
-        let val_lo = _mm256_add_pd(_mm256_mul_pd(_mm256_add_pd(l, h), pd(L2_IVLN2LO)), _mm256_mul_pd(l, pd(L2_IVLN2HI)));
+        let val_lo =
+            _mm256_add_pd(_mm256_mul_pd(_mm256_add_pd(l, h), pd(L2_IVLN2LO)), _mm256_mul_pd(l, pd(L2_IVLN2HI)));
 
         // spadd(val_hi, val_lo, y)
         let w = _mm256_add_pd(y, val_hi);
@@ -823,9 +821,7 @@ unsafe fn log2_fast(x0: __m256d) -> __m256d {
 #[target_feature(enable = "avx2,fma")]
 #[inline]
 pub unsafe fn log2_f64x4(x: __m256d) -> __m256d {
-    unsafe {
-        if log2_in_domain(x) { log2_fast(x) } else { scalar4(x, s::log2) }
-    }
+    unsafe { if log2_in_domain(x) { log2_fast(x) } else { scalar4(x, s::log2) } }
 }
 
 macro_rules! slice_fn {
@@ -845,9 +841,21 @@ macro_rules! slice_fn {
 
         #[target_feature(enable = "avx2,fma")]
         unsafe fn $imp(xs: &[f64], out: &mut [f64]) {
+            // SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit
+            // for bit, which the tests pin). Every load and store stays within the slices: the loop
+            // conditions keep i (and i + 4) below n.
             unsafe {
                 let n = xs.len();
                 let mut i = 0;
+                // Two vectors per iteration: the latency of `$vec` (a division in exp's polynomial,
+                // a sqrt) is then overlapped with the independent work of the second vector.
+                while i + 8 <= n {
+                    let a = _mm256_loadu_pd(xs.as_ptr().add(i));
+                    let b = _mm256_loadu_pd(xs.as_ptr().add(i + 4));
+                    _mm256_storeu_pd(out.as_mut_ptr().add(i), $vec(a));
+                    _mm256_storeu_pd(out.as_mut_ptr().add(i + 4), $vec(b));
+                    i += 8;
+                }
                 while i + 4 <= n {
                     let v = _mm256_loadu_pd(xs.as_ptr().add(i));
                     _mm256_storeu_pd(out.as_mut_ptr().add(i), $vec(v));
@@ -998,5 +1006,787 @@ unsafe fn mul_add_slice_imp(a: &[f64], b: &[f64], c: &[f64], out: &mut [f64]) {
             out[i] = s::mul_add(a[i], b[i], c[i]);
             i += 1;
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// tanh (src/math/f64/inv.rs, fdlibm s_tanh.c)
+
+const TANH_TINY: i32 = 0x3c80_0000; // |x| < 2^-55: the scalar returns x * (1.0 + x)
+
+/// `(s, e)` with `s = fl(a + b)` and `s + e = a + b` exactly (Knuth), lane by lane.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+unsafe fn two_sum_lane(a: __m256d, b: __m256d) -> (__m256d, __m256d) {
+    let s = _mm256_add_pd(a, b);
+    let bb = _mm256_sub_pd(s, a);
+    let e = _mm256_add_pd(_mm256_sub_pd(a, _mm256_sub_pd(s, bb)), _mm256_sub_pd(b, bb));
+    (s, e)
+}
+
+/// `(p, e)` with `p = fl(a * b)` and `p + e = a * b` exactly (Dekker, no FMA: the split is the
+/// scalar's, so the correction is the same value), lane by lane.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+unsafe fn two_prod_dekker(a: __m256d, b: __m256d) -> (__m256d, __m256d) {
+    let p = _mm256_mul_pd(a, b);
+    // split(a) and split(b), the scalar's: c = 2^27 + 1; h = c * a; h = h - (h - a); l = a - h.
+    let split = |x: __m256d| {
+        let c = _mm256_mul_pd(pd(134_217_729.0), x);
+        let h = _mm256_sub_pd(c, _mm256_sub_pd(c, x));
+        (h, _mm256_sub_pd(x, h))
+    };
+    let (ah, al) = split(a);
+    let (bh, bl) = split(b);
+    let e = _mm256_add_pd(
+        _mm256_add_pd(_mm256_sub_pd(_mm256_mul_pd(ah, bh), p), _mm256_mul_pd(ah, bl)),
+        _mm256_add_pd(_mm256_mul_pd(al, bh), _mm256_mul_pd(al, bl)),
+    );
+    (p, e)
+}
+
+/// `(qh, ql)` of the scalar's `tanh_quot(n, t)`, lane by lane, with its Newton correction.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+unsafe fn quot_full(n: __m256d, t: __m256d) -> (__m256d, __m256d) {
+    // (s, e) = two_sum(t, 2.0)
+    let two = pd(2.0);
+    let (s, e) = two_sum_lane(t, two);
+    // q = n / s; (p, pe) = two_prod(q, s)
+    let q = _mm256_div_pd(n, s);
+    let (p, pe) = two_prod_dekker(q, s);
+    // r = ((n - p) - pe) - q * e
+    let r = _mm256_sub_pd(_mm256_sub_pd(_mm256_sub_pd(n, p), pe), _mm256_mul_pd(q, e));
+    // (qh, ql) = two_sum(q, r / s)
+    two_sum_lane(q, _mm256_div_pd(r, s))
+}
+
+/// The hi part only, as the scalar's `let (z, _) = tanh_quot(-t, t)`.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+unsafe fn quot_hi(n: __m256d, t: __m256d) -> __m256d {
+    quot_full(n, t).0
+}
+
+/// The fast path of `tanh`, lane by lane: the scalar's branches as selects. The middle branches call
+/// `exp_m1` on `+-2|x|` in-lane (`exp_m1_f64x4`, which falls back to the scalar where its own guard
+/// fails), the tiny branch is `x * (1.0 + x)`, and |x| >= 22 is `1.0 - 1.0e-300`, which rounds to 1.0.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2 and FMA, and every lane has |x| < 22.
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+unsafe fn tanh_fast(x: __m256d) -> __m256d {
+    let b = bits(x);
+    let hx = _mm256_and_si256(_mm256_srli_epi64::<32>(b), ei(0x7fff_ffff));
+    let neg = fbits(_mm256_cmpgt_epi64(ei(0), b)); // the sign mask: the scalar's `jx >= 0`
+    let tiny = fbits(_mm256_cmpgt_epi64(ei(TANH_TINY as i64), hx)); // |x| < 2^-55
+    let big = fbits(_mm256_cmpgt_epi64(hx, ei(0x3fef_ffff))); // |x| >= 1.0
+    let over = fbits(_mm256_cmpgt_epi64(hx, ei(0x4035_ffff))); // |x| >= 22.0
+
+    // Over, |x| >= 22: 1.0 - 1.0e-300, which rounds to 1.0 exactly.
+    let over_v = _mm256_sub_pd(pd(1.0), pd(1.0e-300));
+
+    // |x| >= 1: t = exp_m1(2*|x|); (qh, ql) = tanh_quot(2.0, t); z = (1.0 - qh) - ql.
+    let x2 = _mm256_add_pd(_mm256_andnot_pd(_mm256_set1_pd(-0.0), x), _mm256_andnot_pd(_mm256_set1_pd(-0.0), x)); // 2*|x|
+    let tp = exp_m1_f64x4(x2); // exp_m1 of +2*|x|
+    let (qh1, ql1) = quot_full(pd(2.0), tp);
+    let z1 = _mm256_sub_pd(_mm256_sub_pd(pd(1.0), qh1), ql1);
+
+    // 2^-55 <= |x| < 1: t = exp_m1(-2*|x|); (z, _) = tanh_quot(-t, t); z with x's sign.
+    let x2n = _mm256_xor_pd(x2, _mm256_set1_pd(-0.0)); // -2*|x|
+    let tm = exp_m1_f64x4(x2n); // exp_m1 of -2*|x|
+    let z2 = quot_hi(_mm256_xor_pd(tm, _mm256_set1_pd(-0.0)), tm);
+
+    // Tiny, |x| < 2^-55: x * (1.0 + x).
+    let one_x = _mm256_add_pd(pd(1.0), x);
+    let tiny_v = _mm256_mul_pd(x, one_x);
+
+    // The sign goes on the middle and over results (the scalar's `if jx >= 0 { z } else { -z }`),
+    // not on the tiny one: `x * (1.0 + x)` already has x's sign.
+    let z1s = sel(neg, _mm256_xor_pd(z1, _mm256_set1_pd(-0.0)), z1);
+    let z2s = sel(neg, _mm256_xor_pd(z2, _mm256_set1_pd(-0.0)), z2);
+    let over_s = sel(neg, _mm256_xor_pd(over_v, _mm256_set1_pd(-0.0)), over_v);
+    // The three branches, selected lane by lane; tiny wins over over (the scalar checks tiny
+    // first), over wins over the middle.
+    sel(over, over_s, sel(tiny, tiny_v, sel(big, z1s, z2s)))
+}
+
+/// The fast path of `tanh` holds for finite `|x|`: the high word of `|x|` is below `0x7ff00000`. A
+/// NaN or an infinity takes the scalar (the scalar's `1/x +- 1.0` rule and its NaN passthrough).
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn tanh_in_domain(x: __m256d) -> bool {
+    let hx = _mm256_and_si256(_mm256_srli_epi64::<32>(bits(x)), ei(0x7fff_ffff));
+    _mm256_movemask_pd(fbits(_mm256_cmpgt_epi64(ei(0x7fef_ffff), hx))) == 0xf
+}
+
+/// `tanh` on four lanes. A vector with a NaN or infinite lane goes to the scalar `tanh`, lane by
+/// lane.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+pub unsafe fn tanh_f64x4(x: __m256d) -> __m256d {
+    if tanh_in_domain(x) { tanh_fast(x) } else { scalar4(x, s::tanh) }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Native f32x8 exact lane functions and slices: the scalar f32 functions they mirror are
+// `trame::math::f32`'s (src/math/f32/).
+
+/// The NaN the scalar f32 functions return, `f32::NAN` (positive quiet). NaN lanes take it.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn canon_f32x8(r: __m256) -> __m256 {
+    let is_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(r, r);
+    sel32(is_nan, _mm256_set1_ps(f32::NAN), r)
+}
+
+/// `m ? t : f` per lane, for a float mask (a lane is true when its sign bit is set).
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn sel32(m: __m256, t: __m256, f: __m256) -> __m256 {
+    _mm256_blendv_ps(f, t, m)
+}
+
+/// `m ? t : f` per lane, for an integer mask (all ones or all zeros per lane).
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn seli32(m: __m256i, t: __m256i, f: __m256i) -> __m256i {
+    _mm256_blendv_epi8(f, t, m)
+}
+
+/// `mul_add` on eight f32 lanes, the scalar's tree (src/math/f32/fma.rs) lane by lane: the branches
+/// are the scalar's, in its order, as masks and blends. The sign masks compare as integers: as
+/// floats, +0.0 and -0.0 are equal, so a float compare never sees the signs.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+pub unsafe fn mul_add_f32x8(a: __m256, b: __m256, c: __m256) -> __m256 {
+    let abs = |x: __m256| _mm256_andnot_ps(_mm256_set1_ps(-0.0), x);
+    let sgn = |x: __m256| _mm256_and_ps(x, _mm256_set1_ps(-0.0));
+    let a_inf = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs(a), _mm256_set1_ps(f32::INFINITY));
+    let b_inf = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs(b), _mm256_set1_ps(f32::INFINITY));
+    let a_zero = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs(a), _mm256_setzero_ps());
+    let b_zero = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs(b), _mm256_setzero_ps());
+    let c_inf = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs(c), _mm256_set1_ps(f32::INFINITY));
+    let c_zero = _mm256_cmp_ps::<_CMP_EQ_OQ>(abs(c), _mm256_setzero_ps());
+    let a_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(a, a);
+    let b_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(b, b);
+    let c_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(c, c);
+    let neg_p = sgn(_mm256_xor_ps(a, b)); // the scalar's `neg_p`, as a sign mask
+    let neg_c = sgn(c); // the scalar's `neg_c`
+
+    // The scalar's specials, in its order:
+    // 1. a NaN operand: `f32::NAN`.
+    let nan = _mm256_or_ps(a_nan, _mm256_or_ps(b_nan, c_nan));
+    // 2. an infinite operand with a zero one: `f32::NAN` (the scalar's `inf * 0`).
+    let ab_inf = _mm256_or_ps(a_inf, b_inf);
+    let ab_zero = _mm256_or_ps(a_zero, b_zero);
+    let zero_inf = _mm256_and_ps(ab_zero, ab_inf);
+    // 3. an infinite operand and an infinite c with the opposite product sign: `f32::NAN` (the
+    // scalar's `c.is_infinite() && neg_c != neg_p`: one infinite operand suffices).
+    let signs_differ =
+        _mm256_cmpgt_epi32(_mm256_setzero_si256(), _mm256_castps_si256(sgn(_mm256_xor_ps(_mm256_xor_ps(a, b), c))));
+    let inf_inf = _mm256_and_ps(ab_inf, _mm256_and_ps(c_inf, _mm256_castsi256_ps(signs_differ)));
+    // 4. an infinite operand, no zero: the product's signed infinity.
+    let signed_inf =
+        sel32(neg_p, _mm256_sub_ps(_mm256_setzero_ps(), _mm256_set1_ps(f32::INFINITY)), _mm256_set1_ps(f32::INFINITY));
+    // 5. a zero operand with a zero c: the signed zero of the product's and c's signs.
+    let signed_zero = _mm256_and_ps(neg_p, neg_c);
+
+    let fused = _mm256_fmadd_ps(a, b, c);
+    // The no-special tail: an infinite c gives c; a zero operand gives c or the signed zero; a
+    // zero c with nonzero a and b gives `a * b`; otherwise the fused op, canonicalized.
+    let tail = sel32(ab_zero, sel32(c_zero, signed_zero, c), sel32(c_zero, _mm256_mul_ps(a, b), canon_f32x8(fused)));
+    let res = sel32(
+        ab_inf,
+        sel32(zero_inf, _mm256_set1_ps(f32::NAN), sel32(inf_inf, _mm256_set1_ps(f32::NAN), signed_inf)),
+        sel32(c_inf, c, tail),
+    );
+    sel32(nan, _mm256_set1_ps(f32::NAN), res)
+}
+
+/// `sqrt` (src/math/f32/wide.rs: `math::f64::sqrt` of the widened argument, rounded to f32):
+/// `vsqrtps` is correctly rounded, so it equals the scalar on every input except negatives, which
+/// get the scalar's `f32::NAN` by a select.
+///
+/// # Safety
+/// M2: the value is device-independent (the lane output equals the scalar's bit for bit, which the
+/// tests pin). The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn sqrt_f32x8(x: __m256) -> __m256 {
+    let r = _mm256_sqrt_ps(x);
+    let neg = _mm256_cmp_ps::<_CMP_LT_OQ>(x, _mm256_setzero_ps());
+    sel32(neg, _mm256_set1_ps(f32::NAN), r)
+}
+
+/// `floor` (wide.rs): toward -inf.
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn floor_f32x8(x: __m256) -> __m256 {
+    _mm256_round_ps::<{ _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC }>(x)
+}
+
+/// `ceil` (wide.rs): toward +inf.
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn ceil_f32x8(x: __m256) -> __m256 {
+    _mm256_round_ps::<{ _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC }>(x)
+}
+
+/// `trunc` (wide.rs): toward zero.
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn trunc_f32x8(x: __m256) -> __m256 {
+    _mm256_round_ps::<{ _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC }>(x)
+}
+
+/// `round_ties_even` (wide.rs): nearest, ties to even.
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn round_ties_even_f32x8(x: __m256) -> __m256 {
+    _mm256_round_ps::<{ _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC }>(x)
+}
+
+/// `max` (src/math/f32/mod.rs), lane by lane: a NaN argument yields the other, and equal zeros give
+/// the one with its sign bit clear. Not `_mm256_max_ps`: that returns its second operand on NaN and
+/// on equal zeros.
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn max_f32x8(a: __m256, b: __m256) -> __m256 {
+    let a_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(a, a);
+    let b_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(b, b);
+    let gt = _mm256_cmp_ps::<_CMP_GT_OQ>(a, b);
+    let lt = _mm256_cmp_ps::<_CMP_GT_OQ>(b, a);
+    let b_neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), _mm256_castps_si256(b));
+    let eq = _mm256_castsi256_ps(seli32(b_neg, _mm256_castps_si256(a), _mm256_castps_si256(b)));
+    let main = sel32(gt, a, sel32(lt, b, eq));
+    let t = sel32(b_nan, a, main);
+    sel32(a_nan, b, t)
+}
+
+/// `min` (src/math/f32/mod.rs), lane by lane: equal zeros give the one with its sign bit set.
+///
+/// # Safety
+/// M2: the value is device-independent. The CPU has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn min_f32x8(a: __m256, b: __m256) -> __m256 {
+    let a_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(a, a);
+    let b_nan = _mm256_cmp_ps::<_CMP_UNORD_Q>(b, b);
+    let lt = _mm256_cmp_ps::<_CMP_LT_OQ>(a, b);
+    let gt = _mm256_cmp_ps::<_CMP_LT_OQ>(b, a);
+    let a_neg = _mm256_cmpgt_epi32(_mm256_setzero_si256(), _mm256_castps_si256(a));
+    let eq = _mm256_castsi256_ps(seli32(a_neg, _mm256_castps_si256(a), _mm256_castps_si256(b)));
+    let main = sel32(lt, a, sel32(gt, b, eq));
+    let t = sel32(b_nan, a, main);
+    sel32(a_nan, b, t)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slices: f64 tanh, the widened f32 functions, the native f32x8 functions, and the canonical
+// reductions. The lane functions above are safe-called by these: each checks the CPU's features
+// once, and the tails are the scalar function.
+
+/// `out[i] = tanh(xs[i])`, bit-identical to `trame::math::f64::tanh`.
+pub fn tanh_slice(xs: &[f64], out: &mut [f64]) {
+    assert_eq!(xs.len(), out.len(), "trame: lanes: input and output lengths differ");
+    if has_avx2_fma() {
+        // SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for
+        // bit, which the tests pin); has_avx2_fma() is true, so AVX2 and FMA are present.
+        unsafe { tanh_slice_imp(xs, out) }
+    } else {
+        for (o, &x) in out.iter_mut().zip(xs) {
+            *o = s::tanh(x);
+        }
+    }
+}
+
+// SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for bit,
+// which the tests pin); the CPU checks are on the public wrapper, the bounds on the body below.
+#[target_feature(enable = "avx2,fma")]
+unsafe fn tanh_slice_imp(xs: &[f64], out: &mut [f64]) {
+    // SAFETY: M2: the value is device-independent. Every load and store stays within the slices:
+    // the loop conditions keep i (and i + 4) below n.
+    unsafe {
+        let n = xs.len();
+        let mut i = 0;
+        // Two vectors per iteration: the latency of the exp_m1 calls inside `tanh_fast` is then
+        // overlapped with the independent work of the second vector.
+        while i + 8 <= n {
+            let v = tanh_f64x4(_mm256_loadu_pd(xs.as_ptr().add(i)));
+            let w = tanh_f64x4(_mm256_loadu_pd(xs.as_ptr().add(i + 4)));
+            _mm256_storeu_pd(out.as_mut_ptr().add(i), v);
+            _mm256_storeu_pd(out.as_mut_ptr().add(i + 4), w);
+            i += 8;
+        }
+        while i + 4 <= n {
+            let v = tanh_f64x4(_mm256_loadu_pd(xs.as_ptr().add(i)));
+            _mm256_storeu_pd(out.as_mut_ptr().add(i), v);
+            i += 4;
+        }
+        while i < n {
+            out[i] = s::tanh(xs[i]);
+            i += 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Widened f32 slices: the f64 lane function of the widened argument, rounded once to f32, as
+// `trame::math::f32` computes them (src/math/f32/wide.rs). Eight f32 per iteration: two 4-wide f64
+// lane calls, their widen and narrow interleaved.
+
+macro_rules! wide_f32_slice {
+    ($(#[$m:meta])* $name:ident, $imp:ident, $vec:ident, $sc:path) => {
+        $(#[$m])*
+        pub fn $name(xs: &[f32], out: &mut [f32]) {
+            assert_eq!(xs.len(), out.len(), "trame: lanes: input and output lengths differ");
+            if has_avx2_fma() {
+                // SAFETY: M2: the value is device-independent (the lane output equals the scalar's
+                // bit for bit, which the tests pin); has_avx2_fma() is true, so AVX2 and FMA run.
+                unsafe { $imp(xs, out) }
+            } else {
+                for (o, &x) in out.iter_mut().zip(xs) {
+                    *o = $sc(x);
+                }
+            }
+        }
+
+        // SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for
+        // bit, which the tests pin); the CPU checks are on the public wrapper above.
+        #[target_feature(enable = "avx2,fma")]
+        unsafe fn $imp(xs: &[f32], out: &mut [f32]) {
+            // SAFETY: M2: the value is device-independent. Every load and store stays within the
+            // slices: the loop conditions keep i (and i + 4) below n.
+            unsafe {
+                let n = xs.len();
+                let mut i = 0;
+                while i + 8 <= n {
+                    let w = _mm256_loadu_ps(xs.as_ptr().add(i));
+                    let lo = _mm256_cvtps_pd(_mm256_castps256_ps128(w));
+                    let hi = _mm256_cvtps_pd(_mm256_extractf128_ps::<1>(w));
+                    let r0 = $vec(lo);
+                    let r1 = $vec(hi);
+                    let r = _mm256_set_m128(_mm256_cvtpd_ps(r1), _mm256_cvtpd_ps(r0));
+                    _mm256_storeu_ps(out.as_mut_ptr().add(i), r);
+                    i += 8;
+                }
+                while i + 4 <= n {
+                    let v = $vec(_mm256_cvtps_pd(_mm_loadu_ps(xs.as_ptr().add(i))));
+                    _mm_storeu_ps(out.as_mut_ptr().add(i), _mm256_cvtpd_ps(v));
+                    i += 4;
+                }
+                while i < n {
+                    out[i] = $sc(xs[i]);
+                    i += 1;
+                }
+            }
+        }
+    };
+}
+
+wide_f32_slice!(
+    /// `out[i] = exp(xs[i])`, bit-identical to `trame::math::f32::exp`.
+    exp_f32_slice, exp_f32_slice_imp, exp_f64x4, s32::exp
+);
+wide_f32_slice!(
+    /// `out[i] = ln(xs[i])`, bit-identical to `trame::math::f32::ln`.
+    ln_f32_slice, ln_f32_slice_imp, ln_f64x4, s32::ln
+);
+wide_f32_slice!(
+    /// `out[i] = tanh(xs[i])`, bit-identical to `trame::math::f32::tanh`.
+    tanh_f32_slice, tanh_f32_slice_imp, tanh_f64x4, s32::tanh
+);
+wide_f32_slice!(
+    /// `out[i] = sin(xs[i])`, bit-identical to `trame::math::f32::sin`.
+    sin_f32_slice, sin_f32_slice_imp, sin_f64x4, s32::sin
+);
+wide_f32_slice!(
+    /// `out[i] = cos(xs[i])`, bit-identical to `trame::math::f32::cos`.
+    cos_f32_slice, cos_f32_slice_imp, cos_f64x4, s32::cos
+);
+
+// ---------------------------------------------------------------------------------------------
+// Native f32x8 slices: the exact f32 operation per lane, sixteen f32 per iteration (two vectors).
+
+macro_rules! native_f32_slice {
+    ($(#[$m:meta])* $name:ident, $imp:ident, $vec:ident, $sc:path) => {
+        $(#[$m])*
+        pub fn $name(xs: &[f32], out: &mut [f32]) {
+            assert_eq!(xs.len(), out.len(), "trame: lanes: input and output lengths differ");
+            if has_avx2_fma() {
+                // SAFETY: M2: the value is device-independent (the lane output equals the scalar's
+                // bit for bit, which the tests pin); has_avx2_fma() is true, so AVX2 and FMA run.
+                unsafe { $imp(xs, out) }
+            } else {
+                for (o, &x) in out.iter_mut().zip(xs) {
+                    *o = $sc(x);
+                }
+            }
+        }
+
+        // SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for
+        // bit, which the tests pin); the CPU checks are on the public wrapper above.
+        #[target_feature(enable = "avx2,fma")]
+        unsafe fn $imp(xs: &[f32], out: &mut [f32]) {
+            // SAFETY: M2: the value is device-independent. Every load and store stays within the
+            // slices: the loop conditions keep i (and i + 8) below n.
+            unsafe {
+                let n = xs.len();
+                let mut i = 0;
+                while i + 16 <= n {
+                    let a = $vec(_mm256_loadu_ps(xs.as_ptr().add(i)));
+                    let b = $vec(_mm256_loadu_ps(xs.as_ptr().add(i + 8)));
+                    _mm256_storeu_ps(out.as_mut_ptr().add(i), a);
+                    _mm256_storeu_ps(out.as_mut_ptr().add(i + 8), b);
+                    i += 16;
+                }
+                while i + 8 <= n {
+                    let v = $vec(_mm256_loadu_ps(xs.as_ptr().add(i)));
+                    _mm256_storeu_ps(out.as_mut_ptr().add(i), v);
+                    i += 8;
+                }
+                while i < n {
+                    out[i] = $sc(xs[i]);
+                    i += 1;
+                }
+            }
+        }
+    };
+}
+
+native_f32_slice!(
+    /// `out[i] = sqrt(xs[i])`, bit-identical to `trame::math::f32::sqrt`.
+    sqrt_f32_slice, sqrt_f32_slice_imp, sqrt_f32x8, s32::sqrt
+);
+native_f32_slice!(
+    /// `out[i] = floor(xs[i])`, bit-identical to `trame::math::f32::floor`.
+    floor_f32_slice, floor_f32_slice_imp, floor_f32x8, s32::floor
+);
+native_f32_slice!(
+    /// `out[i] = ceil(xs[i])`, bit-identical to `trame::math::f32::ceil`.
+    ceil_f32_slice, ceil_f32_slice_imp, ceil_f32x8, s32::ceil
+);
+native_f32_slice!(
+    /// `out[i] = trunc(xs[i])`, bit-identical to `trame::math::f32::trunc`.
+    trunc_f32_slice, trunc_f32_slice_imp, trunc_f32x8, s32::trunc
+);
+native_f32_slice!(
+    /// `out[i] = round_ties_even(xs[i])`, bit-identical to `trame::math::f32::round_ties_even`.
+    round_ties_even_f32_slice, round_ties_even_f32_slice_imp, round_ties_even_f32x8, s32::round_ties_even
+);
+
+/// `out[i] = max(a[i], b[i])`, bit-identical to `trame::math::f32::max`.
+pub fn max_f32_slice(a: &[f32], b: &[f32], out: &mut [f32]) {
+    assert!(a.len() == b.len() && a.len() == out.len(), "trame: lanes: lengths differ");
+    if has_avx2_fma() {
+        // SAFETY: M2: the value is device-independent; has_avx2_fma() is true.
+        unsafe { max_f32_slice_imp(a, b, out) }
+    } else {
+        for ((o, &x), &y) in out.iter_mut().zip(a).zip(b) {
+            *o = s32::max(x, y);
+        }
+    }
+}
+
+// SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for bit,
+// which the tests pin); the CPU checks are on the public wrapper, the bounds on the body below.
+#[target_feature(enable = "avx2,fma")]
+unsafe fn max_f32_slice_imp(a: &[f32], b: &[f32], out: &mut [f32]) {
+    // SAFETY: M2: the value is device-independent. Every load and store stays within the slices.
+    unsafe {
+        let n = a.len();
+        let mut i = 0;
+        while i + 16 <= n {
+            let v0 = max_f32x8(_mm256_loadu_ps(a.as_ptr().add(i)), _mm256_loadu_ps(b.as_ptr().add(i)));
+            let v1 = max_f32x8(_mm256_loadu_ps(a.as_ptr().add(i + 8)), _mm256_loadu_ps(b.as_ptr().add(i + 8)));
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), v0);
+            _mm256_storeu_ps(out.as_mut_ptr().add(i + 8), v1);
+            i += 16;
+        }
+        while i + 8 <= n {
+            let v = max_f32x8(_mm256_loadu_ps(a.as_ptr().add(i)), _mm256_loadu_ps(b.as_ptr().add(i)));
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), v);
+            i += 8;
+        }
+        while i < n {
+            out[i] = s32::max(a[i], b[i]);
+            i += 1;
+        }
+    }
+}
+
+/// `out[i] = min(a[i], b[i])`, bit-identical to `trame::math::f32::min`.
+pub fn min_f32_slice(a: &[f32], b: &[f32], out: &mut [f32]) {
+    assert!(a.len() == b.len() && a.len() == out.len(), "trame: lanes: lengths differ");
+    if has_avx2_fma() {
+        // SAFETY: M2: the value is device-independent; has_avx2_fma() is true.
+        unsafe { min_f32_slice_imp(a, b, out) }
+    } else {
+        for ((o, &x), &y) in out.iter_mut().zip(a).zip(b) {
+            *o = s32::min(x, y);
+        }
+    }
+}
+
+// SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for bit,
+// which the tests pin); the CPU checks are on the public wrapper, the bounds on the body below.
+#[target_feature(enable = "avx2,fma")]
+unsafe fn min_f32_slice_imp(a: &[f32], b: &[f32], out: &mut [f32]) {
+    // SAFETY: M2: the value is device-independent. Every load and store stays within the slices.
+    unsafe {
+        let n = a.len();
+        let mut i = 0;
+        while i + 16 <= n {
+            let v0 = min_f32x8(_mm256_loadu_ps(a.as_ptr().add(i)), _mm256_loadu_ps(b.as_ptr().add(i)));
+            let v1 = min_f32x8(_mm256_loadu_ps(a.as_ptr().add(i + 8)), _mm256_loadu_ps(b.as_ptr().add(i + 8)));
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), v0);
+            _mm256_storeu_ps(out.as_mut_ptr().add(i + 8), v1);
+            i += 16;
+        }
+        while i + 8 <= n {
+            let v = min_f32x8(_mm256_loadu_ps(a.as_ptr().add(i)), _mm256_loadu_ps(b.as_ptr().add(i)));
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), v);
+            i += 8;
+        }
+        while i < n {
+            out[i] = s32::min(a[i], b[i]);
+            i += 1;
+        }
+    }
+}
+
+/// `out[i] = a[i]*b[i] + c[i]` with one rounding, bit-identical to `trame::math::f32::mul_add`.
+pub fn mul_add_f32_slice(a: &[f32], b: &[f32], c: &[f32], out: &mut [f32]) {
+    assert!(a.len() == b.len() && a.len() == c.len() && a.len() == out.len(), "trame: lanes: lengths differ");
+    if has_avx2_fma() {
+        // SAFETY: M2: the value is device-independent; has_avx2_fma() is true.
+        unsafe { mul_add_f32_slice_imp(a, b, c, out) }
+    } else {
+        for (((o, &x), &y), &z) in out.iter_mut().zip(a).zip(b).zip(c) {
+            *o = s32::mul_add(x, y, z);
+        }
+    }
+}
+
+// SAFETY: M2: the value is device-independent (the lane output equals the scalar's bit for bit,
+// which the tests pin); the CPU checks are on the public wrapper, the bounds on the body below.
+#[target_feature(enable = "avx2,fma")]
+unsafe fn mul_add_f32_slice_imp(a: &[f32], b: &[f32], c: &[f32], out: &mut [f32]) {
+    // SAFETY: M2: the value is device-independent. Every load and store stays within the slices.
+    unsafe {
+        let n = a.len();
+        let mut i = 0;
+        while i + 16 <= n {
+            let v0 = mul_add_f32x8(
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(b.as_ptr().add(i)),
+                _mm256_loadu_ps(c.as_ptr().add(i)),
+            );
+            let v1 = mul_add_f32x8(
+                _mm256_loadu_ps(a.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(b.as_ptr().add(i + 8)),
+                _mm256_loadu_ps(c.as_ptr().add(i + 8)),
+            );
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), v0);
+            _mm256_storeu_ps(out.as_mut_ptr().add(i + 8), v1);
+            i += 16;
+        }
+        while i + 8 <= n {
+            let v = mul_add_f32x8(
+                _mm256_loadu_ps(a.as_ptr().add(i)),
+                _mm256_loadu_ps(b.as_ptr().add(i)),
+                _mm256_loadu_ps(c.as_ptr().add(i)),
+            );
+            _mm256_storeu_ps(out.as_mut_ptr().add(i), v);
+            i += 8;
+        }
+        while i < n {
+            out[i] = s32::mul_add(a[i], b[i], c[i]);
+            i += 1;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Canonical reductions. The order is fixed so every backend gives the same bits: f64 sums and dots
+// in four lanes, f32 sums and dots in eight, the tail folded into the lanes in element order, and
+// the final reduction a fixed binary tree.
+
+/// The scalar's 4-accumulator sum, over 8-wide AVX2 vectors: each vector's four lanes added into the
+/// accumulator in element order, then the tail in element order, then `((a0 + a1) + (a2 + a3))`.
+///
+/// # Safety
+/// M2: the value is device-independent (the canonical order is the same on every backend, so the
+/// result bits are the scalar loop's). The CPU has AVX2 and FMA.
+#[target_feature(enable = "avx2,fma")]
+#[inline]
+pub unsafe fn sum_f64_slice(xs: &[f64]) -> f64 {
+    // SAFETY: M2: the value is device-independent (the canonical order is the same on every
+    // backend). The reduction reads only, within the slice: i + 4 <= n guards the load.
+    unsafe {
+        let mut acc = _mm256_setzero_pd();
+        let n = xs.len();
+        let mut i = 0;
+        while i + 4 <= n {
+            let v = _mm256_loadu_pd(xs.as_ptr().add(i));
+            acc = _mm256_add_pd(acc, v);
+            i += 4;
+        }
+        let mut t = [0.0_f64; 4];
+        _mm256_storeu_pd(t.as_mut_ptr(), acc);
+        while i < n {
+            t[i % 4] += xs[i];
+            i += 1;
+        }
+        (t[0] + t[1]) + (t[2] + t[3])
+    }
+}
+
+/// `sum(a[i]*b[i])` in the same 4-lane order, no fma: one multiply and one add per element, as the
+/// scalar's `acc[j] += a[i] * b[i]` rounds them.
+///
+/// # Safety
+/// M2: the value is device-independent (the canonical order is the same on every backend). The CPU
+/// has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn dot_f64_slice(a: &[f64], b: &[f64]) -> f64 {
+    assert_eq!(a.len(), b.len(), "trame: lanes: lengths differ");
+    // SAFETY: M2: the value is device-independent (the canonical order is the same on every
+    // backend). The reduction reads only, within the slices: i + 4 <= n guards the loads.
+    unsafe {
+        let mut acc = _mm256_setzero_pd();
+        let n = a.len();
+        let mut i = 0;
+        while i + 4 <= n {
+            let x = _mm256_loadu_pd(a.as_ptr().add(i));
+            let y = _mm256_loadu_pd(b.as_ptr().add(i));
+            acc = _mm256_add_pd(acc, _mm256_mul_pd(x, y));
+            i += 4;
+        }
+        let mut t = [0.0_f64; 4];
+        _mm256_storeu_pd(t.as_mut_ptr(), acc);
+        while i < n {
+            t[i % 4] += a[i] * b[i];
+            i += 1;
+        }
+        (t[0] + t[1]) + (t[2] + t[3])
+    }
+}
+
+/// The 8-lane order for f32: `(((a0 + a1) + (a2 + a3)) + ((a4 + a5) + (a6 + a7)))`, with every
+/// element folded into its lane first.
+///
+/// # Safety
+/// M2: the value is device-independent (the canonical order is the same on every backend). The CPU
+/// has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn sum_f32_slice(xs: &[f32]) -> f32 {
+    // SAFETY: M2: the value is device-independent (the canonical order is the same on every
+    // backend). The reduction reads only, within the slice: i + 8 <= n guards the load.
+    unsafe {
+        let mut acc = _mm256_setzero_ps();
+        let n = xs.len();
+        let mut i = 0;
+        while i + 8 <= n {
+            let v = _mm256_loadu_ps(xs.as_ptr().add(i));
+            acc = _mm256_add_ps(acc, v);
+            i += 8;
+        }
+        let mut t = [0.0_f32; 8];
+        _mm256_storeu_ps(t.as_mut_ptr(), acc);
+        while i < n {
+            t[i % 8] += xs[i];
+            i += 1;
+        }
+        ((t[0] + t[1]) + (t[2] + t[3])) + ((t[4] + t[5]) + (t[6] + t[7]))
+    }
+}
+
+/// `sum(a[i]*b[i])` in the 8-lane f32 order, no fma.
+///
+/// # Safety
+/// M2: the value is device-independent (the canonical order is the same on every backend). The CPU
+/// has AVX2.
+#[target_feature(enable = "avx2")]
+#[inline]
+pub unsafe fn dot_f32_slice(a: &[f32], b: &[f32]) -> f32 {
+    assert_eq!(a.len(), b.len(), "trame: lanes: lengths differ");
+    // SAFETY: M2: the value is device-independent (the canonical order is the same on every
+    // backend). The reduction reads only, within the slices: i + 8 <= n guards the loads.
+    unsafe {
+        let mut acc = _mm256_setzero_ps();
+        let n = a.len();
+        let mut i = 0;
+        while i + 8 <= n {
+            let x = _mm256_loadu_ps(a.as_ptr().add(i));
+            let y = _mm256_loadu_ps(b.as_ptr().add(i));
+            acc = _mm256_add_ps(acc, _mm256_mul_ps(x, y));
+            i += 8;
+        }
+        let mut t = [0.0_f32; 8];
+        _mm256_storeu_ps(t.as_mut_ptr(), acc);
+        while i < n {
+            t[i % 8] += a[i] * b[i];
+            i += 1;
+        }
+        ((t[0] + t[1]) + (t[2] + t[3])) + ((t[4] + t[5]) + (t[6] + t[7]))
     }
 }

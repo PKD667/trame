@@ -19,6 +19,7 @@ pub(super) const P5: f64 = 4.13813679705723846039e-08;
 /// `e^x`. Error below 1 ulp against the true value (fdlibm's claim; checked against glibc in
 /// `tests/sweep.rs`).
 /// Overflows to `+inf` above about 709.78 and underflows to `0` below about -745.13.
+#[inline]
 pub fn exp(x: f64) -> f64 {
     let mut x = x;
     let mut hx = hi(x);

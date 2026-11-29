@@ -90,11 +90,9 @@ fn sweep(seed: u64, name: &str, mut triple: impl FnMut(&mut Rng) -> (f32, f32, f
 #[test]
 fn random_bit_patterns() {
     sweep(0x5eed_f101, "random bits", |r| {
-        {
-            let a = f32::from_bits(r.next() as u32);
-            let b = f32::from_bits(r.next() as u32);
-            (a, b, f32::from_bits(r.next() as u32))
-        }
+        let a = f32::from_bits(r.next() as u32);
+        let b = f32::from_bits(r.next() as u32);
+        (a, b, f32::from_bits(r.next() as u32))
     });
 }
 

@@ -16,6 +16,7 @@ pub(super) const LG7: f64 = 1.479819860511658591e-01;
 
 /// Natural logarithm. Error below 1 ulp against the true value (fdlibm's claim; checked against
 /// glibc in `tests/sweep.rs`). `ln(0)` is `-inf`, `ln(x)` for `x < 0` is NaN, `ln(+inf)` is `+inf`.
+#[inline]
 pub fn ln(x: f64) -> f64 {
     let mut x = x;
     let mut hx = hi(x) as i32;

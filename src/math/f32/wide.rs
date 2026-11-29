@@ -14,6 +14,7 @@ use super::super::f64 as w;
 
 macro_rules! unary {
     ($($name:ident),* $(,)?) => {$(
+        #[inline]
         #[doc = concat!("`math::f64::", stringify!($name), "` of the widened argument, rounded to f32 (see the module comment).")]
         pub fn $name(x: f32) -> f32 {
             w::$name(f64::from(x)) as f32
@@ -51,27 +52,32 @@ unary!(
 );
 
 /// `x^y`: `math::f64::powf` of the widened arguments, rounded to f32.
+#[inline]
 pub fn powf(x: f32, y: f32) -> f32 {
     w::powf(f64::from(x), f64::from(y)) as f32
 }
 
 /// `x^n` for an integer `n`: `math::f64::powi` of the widened `x`, rounded to f32. The f64 products
 /// are exact for small `n` only in the sense that they round at 53 bits, then once at 24.
+#[inline]
 pub fn powi(x: f32, n: i32) -> f32 {
     w::powi(f64::from(x), n) as f32
 }
 
 /// The angle of the point `(x, y)`, `math::f64::atan2` of the widened arguments, rounded to f32.
+#[inline]
 pub fn atan2(y: f32, x: f32) -> f32 {
     w::atan2(f64::from(y), f64::from(x)) as f32
 }
 
 /// `sqrt(x*x + y*y)` without undue overflow: `math::f64::hypot` of the widened arguments, rounded to f32.
+#[inline]
 pub fn hypot(x: f32, y: f32) -> f32 {
     w::hypot(f64::from(x), f64::from(y)) as f32
 }
 
 /// `(sin x, cos x)`, from the f64 pair rounded to f32.
+#[inline]
 pub fn sin_cos(x: f32) -> (f32, f32) {
     let (s, c) = w::sin_cos(f64::from(x));
     (s as f32, c as f32)

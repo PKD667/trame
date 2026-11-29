@@ -71,7 +71,16 @@ fn special_values_match_std() {
 
 #[test]
 fn halfway_cases_of_round_ties_even() {
-    for (x, want) in [(0.5, 0.0), (1.5, 2.0), (2.5, 2.0), (3.5, 4.0), (-0.5, -0.0), (-1.5, -2.0), (-2.5, -2.0), (0.500_000_000_000_000_1, 1.0)] {
+    for (x, want) in [
+        (0.5, 0.0),
+        (1.5, 2.0),
+        (2.5, 2.0),
+        (3.5, 4.0),
+        (-0.5, -0.0),
+        (-1.5, -2.0),
+        (-2.5, -2.0),
+        (0.500_000_000_000_000_1, 1.0),
+    ] {
         assert_eq!(round_ties_even(x).to_bits(), f64::to_bits(want), "round_ties_even({x})");
     }
 }

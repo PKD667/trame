@@ -5,6 +5,7 @@
 /// The larger of `a` and `b`. If one is NaN, the other is returned (two NaNs give NaN). If they are
 /// equal and zero, the result is the one with its sign bit clear, so `max(-0.0, 0.0)` is `0.0` in
 /// both argument orders.
+#[inline]
 pub fn max(a: f64, b: f64) -> f64 {
     if a.is_nan() {
         return b;
@@ -26,6 +27,7 @@ pub fn max(a: f64, b: f64) -> f64 {
 /// The smaller of `a` and `b`. If one is NaN, the other is returned (two NaNs give NaN). If they are
 /// equal and zero, the result is the one with its sign bit set, so `min(0.0, -0.0)` is `-0.0` in
 /// both argument orders.
+#[inline]
 pub fn min(a: f64, b: f64) -> f64 {
     if a.is_nan() {
         return b;

@@ -101,11 +101,9 @@ fn with_exp(rng: &mut Rng, e: i64) -> f64 {
 #[test]
 fn random_bit_patterns() {
     sweep(0x5eed_f001, "random bits", |r| {
-        {
-            let a = f64::from_bits(r.next());
-            let b = f64::from_bits(r.next());
-            (a, b, f64::from_bits(r.next()))
-        }
+        let a = f64::from_bits(r.next());
+        let b = f64::from_bits(r.next());
+        (a, b, f64::from_bits(r.next()))
     });
 }
 

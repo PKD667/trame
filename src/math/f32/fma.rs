@@ -15,11 +15,7 @@ fn unpack(x: f32) -> (bool, i64, u64) {
     let neg = bits & SIGN != 0;
     let be = i64::from((bits >> FRAC_BITS) & 0xff);
     let frac = u64::from(bits & (HIDDEN as u32 - 1));
-    if be == 0 {
-        (neg, -149, frac)
-    } else {
-        (neg, be - 150, frac | HIDDEN)
-    }
+    if be == 0 { (neg, -149, frac) } else { (neg, be - 150, frac | HIDDEN) }
 }
 
 /// `m * 2^k` with `m` moved so its leading bit is bit 62 (`m` nonzero, below 2^63). Exact.
@@ -37,11 +33,7 @@ fn round_even(s: u64, drop: u32) -> u64 {
     } else {
         (s >> drop, (s >> (drop - 1)) & 1 != 0, s & ((1_u64 << (drop - 1)) - 1) != 0)
     };
-    if half && (rest || q & 1 != 0) {
-        q + 1
-    } else {
-        q
-    }
+    if half && (rest || q & 1 != 0) { q + 1 } else { q }
 }
 
 fn signed_zero(neg: bool) -> f32 {
@@ -49,11 +41,7 @@ fn signed_zero(neg: bool) -> f32 {
 }
 
 fn signed_inf(neg: bool) -> f32 {
-    if neg {
-        f32::NEG_INFINITY
-    } else {
-        f32::INFINITY
-    }
+    if neg { f32::NEG_INFINITY } else { f32::INFINITY }
 }
 
 /// Round `s * 2^k` to binary32 and pack it with sign `neg`. `s` is nonzero; bit 0 may be sticky.
@@ -86,6 +74,7 @@ fn round_pack(s: u64, k: i64, neg: bool) -> f32 {
 }
 
 /// Fused multiply-add: `a*b + c` with one correct rounding, bit-identical to IEEE 754.
+#[inline]
 pub fn mul_add(a: f32, b: f32, c: f32) -> f32 {
     if a.is_nan() || b.is_nan() || c.is_nan() {
         return f32::NAN;

@@ -23,21 +23,22 @@ const ATANLO: [f64; 4] = [
 ];
 
 const AT: [f64; 11] = [
-    3.33333333333329318027e-01, // 0x3FD55555, 0x5555550D
+    3.33333333333329318027e-01,  // 0x3FD55555, 0x5555550D
     -1.99999999998764832476e-01, // 0xBFC99999, 0x9998EBC4
-    1.42857142725034663711e-01, // 0x3FC24924, 0x920083FF
+    1.42857142725034663711e-01,  // 0x3FC24924, 0x920083FF
     -1.11111104054623557880e-01, // 0xBFBC71C6, 0xFE231671
-    9.09088713343650656196e-02, // 0x3FB745CD, 0xC54C206E
+    9.09088713343650656196e-02,  // 0x3FB745CD, 0xC54C206E
     -7.69187620504482999495e-02, // 0xBFB3B0F2, 0xAF749A6D
-    6.66107313738753120669e-02, // 0x3FB10D66, 0xA0D03D51
+    6.66107313738753120669e-02,  // 0x3FB10D66, 0xA0D03D51
     -5.83357013379057348645e-02, // 0xBFADDE2D, 0x52DEFD9A
-    4.97687799461593236017e-02, // 0x3FA97B4B, 0x24760DEB
+    4.97687799461593236017e-02,  // 0x3FA97B4B, 0x24760DEB
     -3.65315727442169155270e-02, // 0xBFA2B444, 0x2C6A6C2F
-    1.62858201153657823623e-02, // 0x3F90AD3A, 0xE322DA11
+    1.62858201153657823623e-02,  // 0x3F90AD3A, 0xE322DA11
 ];
 
 /// Arctangent of a single argument.
 /// Method: argument reduction to interval [0, 1), then polynomial approximation.
+#[inline]
 pub fn atan(x: f64) -> f64 {
     let hx = hi(x) as i32;
     let ix = hx & 0x7fffffff;
@@ -70,10 +71,7 @@ pub fn atan(x: f64) -> f64 {
             // |x| < 1.1875
             if ix < 0x3fe60000 {
                 // 7/16 <= |x| < 11/16
-                (
-                    (2.0 * x_abs - 1.0) / (2.0 + x_abs),
-                    0,
-                )
+                ((2.0 * x_abs - 1.0) / (2.0 + x_abs), 0)
             } else {
                 // 11/16 <= |x| < 19/16
                 ((x_abs - 1.0) / (x_abs + 1.0), 1)
@@ -99,11 +97,7 @@ pub fn atan(x: f64) -> f64 {
         x - x * (s1 + s2)
     } else {
         let z = ATANHI[id as usize] - ((x * (s1 + s2) - ATANLO[id as usize]) - x);
-        if hx < 0 {
-            -z
-        } else {
-            z
-        }
+        if hx < 0 { -z } else { z }
     }
 }
 
@@ -118,6 +112,7 @@ const TINY: f64 = 1.0e-300;
 
 /// Two-argument arctangent: `atan(y / x)` with the sign of y, in the correct quadrant.
 /// y is the first argument (receiver in the brief), x is the second.
+#[inline]
 pub fn atan2(y: f64, x: f64) -> f64 {
     let hx = hi(x) as i32;
     let ix = (hx & 0x7fffffff) as u32;
@@ -128,8 +123,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     let ly = lo(y);
 
     // Check for NaN
-    if ((ix | ((lx | lx.wrapping_neg()) >> 31)) > 0x7ff00000)
-        || ((iy | ((ly | ly.wrapping_neg()) >> 31)) > 0x7ff00000)
+    if ((ix | ((lx | lx.wrapping_neg()) >> 31)) > 0x7ff00000) || ((iy | ((ly | ly.wrapping_neg()) >> 31)) > 0x7ff00000)
     {
         return x + y; // x or y is NaN
     }
@@ -139,48 +133,40 @@ pub fn atan2(y: f64, x: f64) -> f64 {
         return atan(y);
     }
 
-    let m = (((hy >> 31) & 1) | (((hx >> 30) & 2))) as i32;
+    let m = (((hy >> 31) & 1) | ((hx >> 30) & 2)) as i32;
 
     // when y = 0
     if (iy | ly) == 0 {
         return match m {
-            0 | 1 => y,                   // atan(+-0,+anything)=+-0
-            2 => PI + TINY,               // atan(+0,-anything) = pi
-            _ => -PI - TINY,              // atan(-0,-anything) = -pi
+            0 | 1 => y,      // atan(+-0,+anything)=+-0
+            2 => PI + TINY,  // atan(+0,-anything) = pi
+            _ => -PI - TINY, // atan(-0,-anything) = -pi
         };
     }
 
     // when x = 0
     if (ix | (lx as u32)) == 0 {
-        if hy < 0 {
-            -PI_O_2 - TINY
-        } else {
-            PI_O_2 + TINY
-        }
+        if hy < 0 { -PI_O_2 - TINY } else { PI_O_2 + TINY }
     } else if ix == 0x7ff00000 {
         // when x is INF
         if iy == 0x7ff00000 {
             match m {
-                0 => PI_O_4 + TINY,         // atan(+INF,+INF)
-                1 => -PI_O_4 - TINY,        // atan(-INF,+INF)
-                2 => 3.0 * PI_O_4 + TINY,   // atan(+INF,-INF)
-                _ => -3.0 * PI_O_4 - TINY,  // atan(-INF,-INF)
+                0 => PI_O_4 + TINY,        // atan(+INF,+INF)
+                1 => -PI_O_4 - TINY,       // atan(-INF,+INF)
+                2 => 3.0 * PI_O_4 + TINY,  // atan(+INF,-INF)
+                _ => -3.0 * PI_O_4 - TINY, // atan(-INF,-INF)
             }
         } else {
             match m {
-                0 => 0.0,          // atan(+...,+INF)
-                1 => -0.0,         // atan(-...,+INF)
-                2 => PI + TINY,    // atan(+...,-INF)
-                _ => -PI - TINY,   // atan(-...,-INF)
+                0 => 0.0,        // atan(+...,+INF)
+                1 => -0.0,       // atan(-...,+INF)
+                2 => PI + TINY,  // atan(+...,-INF)
+                _ => -PI - TINY, // atan(-...,-INF)
             }
         }
     } else if iy == 0x7ff00000 {
         // when y is INF
-        if hy < 0 {
-            -PI_O_2 - TINY
-        } else {
-            PI_O_2 + TINY
-        }
+        if hy < 0 { -PI_O_2 - TINY } else { PI_O_2 + TINY }
     } else {
         // compute y/x
         let k = ((iy as i32) - (ix as i32)) >> 20;
@@ -193,10 +179,10 @@ pub fn atan2(y: f64, x: f64) -> f64 {
         };
 
         match m {
-            0 => z,                       // atan(+,+)
-            1 => -z,                      // atan(-,+)
-            2 => PI - (z - PI_LO),        // atan(+,-)
-            _ => (z - PI_LO) - PI,        // atan(-,-)
+            0 => z,                // atan(+,+)
+            1 => -z,               // atan(-,+)
+            2 => PI - (z - PI_LO), // atan(+,-)
+            _ => (z - PI_LO) - PI, // atan(-,-)
         }
     }
 }
@@ -220,6 +206,7 @@ const QS4: f64 = 7.70381505559019352791e-02; // 0x3FB3B8C5, 0xB12E9282
 
 /// Arcsine of a single argument.
 /// Method: use approximation based on sqrt(1-x^2).
+#[inline]
 pub fn asin(x: f64) -> f64 {
     let hx = hi(x) as i32;
     let ix = hx & 0x7fffffff;
@@ -270,11 +257,7 @@ pub fn asin(x: f64) -> f64 {
         ASIN_PIO4_HI - (p - q)
     };
 
-    if hx > 0 {
-        t
-    } else {
-        -t
-    }
+    if hx > 0 { t } else { -t }
 }
 
 // ===== acos =====
@@ -284,6 +267,7 @@ const ACOS_PI: f64 = 3.14159265358979311600e+00; // 0x400921FB, 0x54442D18
 
 /// Arccosine of a single argument.
 /// Method: use identity acos(x) = pi/2 - asin(x).
+#[inline]
 pub fn acos(x: f64) -> f64 {
     let hx = hi(x) as i32;
     let ix = hx & 0x7fffffff;
@@ -340,6 +324,7 @@ pub fn acos(x: f64) -> f64 {
 
 /// Hyperbolic sine.
 /// Method: mathematically sinh(x) = (exp(x) - exp(-x)) / 2.
+#[inline]
 pub fn sinh(x: f64) -> f64 {
     let jx = hi(x) as i32;
     let ix = jx & 0x7fffffff;
@@ -391,6 +376,7 @@ pub fn sinh(x: f64) -> f64 {
 
 /// Hyperbolic cosine.
 /// Method: mathematically cosh(x) = (exp(x) + exp(-x)) / 2.
+#[inline]
 pub fn cosh(x: f64) -> f64 {
     let ix = hi(x) & 0x7fffffff;
 
@@ -436,6 +422,7 @@ pub fn cosh(x: f64) -> f64 {
 
 /// Hyperbolic tangent.
 /// Method: mathematically tanh(x) = (exp(2x) - 1) / (exp(2x) + 1).
+#[inline]
 pub fn tanh(x: f64) -> f64 {
     let jx = hi(x) as i32;
     let ix = jx & 0x7fffffff;
@@ -460,28 +447,16 @@ pub fn tanh(x: f64) -> f64 {
             let t = exp_m1(2.0 * x.abs());
             let (qh, ql) = tanh_quot(2.0, t);
             let z = (1.0 - qh) - ql;
-            if jx >= 0 {
-                z
-            } else {
-                -z
-            }
+            if jx >= 0 { z } else { -z }
         } else {
             let t = exp_m1(-2.0 * x.abs());
             let (z, _) = tanh_quot(-t, t);
-            if jx >= 0 {
-                z
-            } else {
-                -z
-            }
+            if jx >= 0 { z } else { -z }
         }
     } else {
         // |x| > 22
         let z = 1.0 - 1.0e-300; // raise inexact flag
-        if jx >= 0 {
-            z
-        } else {
-            -z
-        }
+        if jx >= 0 { z } else { -z }
     }
 }
 
@@ -503,6 +478,7 @@ const ASINH_LN2: f64 = 6.93147180559945286227e-01; // 0x3FE62E42, 0xFEFA39EF
 
 /// Inverse hyperbolic sine.
 /// Method: asinh(x) = sign(x) * log(|x| + sqrt(x^2 + 1)).
+#[inline]
 pub fn asinh(x: f64) -> f64 {
     let hx = hi(x) as i32;
     let ix = hx & 0x7fffffff;
@@ -531,11 +507,7 @@ pub fn asinh(x: f64) -> f64 {
         ln_1p(x.abs() + t / (1.0 + sqrt(1.0 + t)))
     };
 
-    if hx > 0 {
-        w
-    } else {
-        -w
-    }
+    if hx > 0 { w } else { -w }
 }
 
 // ===== acosh =====
@@ -545,6 +517,7 @@ const ACOSH_LN2: f64 = 6.93147180559945286227e-01; // 0x3FE62E42, 0xFEFA39EF
 
 /// Inverse hyperbolic cosine.
 /// Method: acosh(x) = log(x + sqrt(x^2 - 1)).
+#[inline]
 pub fn acosh(x: f64) -> f64 {
     let hx = hi(x) as i32;
 
@@ -582,6 +555,7 @@ pub fn acosh(x: f64) -> f64 {
 
 /// Inverse hyperbolic tangent.
 /// Method: atanh(x) = 0.5 * log((1+x) / (1-x)).
+#[inline]
 pub fn atanh(x: f64) -> f64 {
     let hx = hi(x) as i32;
     let lx = lo(x);
@@ -612,11 +586,7 @@ pub fn atanh(x: f64) -> f64 {
         0.5 * ln_1p((x_abs + x_abs) / (1.0 - x_abs))
     };
 
-    if hx >= 0 {
-        t
-    } else {
-        -t
-    }
+    if hx >= 0 { t } else { -t }
 }
 
 // ===== ln_1p =====
@@ -635,6 +605,7 @@ const LN_1P_LP7: f64 = 1.479819860511658591e-01; // 3FC2F112 DF3E5244
 
 /// Natural logarithm of 1 + x.
 /// Method: use argument reduction and polynomial approximation.
+#[inline]
 pub fn ln_1p(x: f64) -> f64 {
     let hx = hi(x) as i32;
     let ax = hx & 0x7fffffff;
@@ -722,9 +693,7 @@ pub fn ln_1p(x: f64) -> f64 {
     let z = s * s;
     let r = z
         * (LN_1P_LP1
-            + z * (LN_1P_LP2
-                + z * (LN_1P_LP3
-                    + z * (LN_1P_LP4 + z * (LN_1P_LP5 + z * (LN_1P_LP6 + z * LN_1P_LP7))))));
+            + z * (LN_1P_LP2 + z * (LN_1P_LP3 + z * (LN_1P_LP4 + z * (LN_1P_LP5 + z * (LN_1P_LP6 + z * LN_1P_LP7))))));
 
     if k == 0 {
         f - (hfsq - s * (hfsq + r))

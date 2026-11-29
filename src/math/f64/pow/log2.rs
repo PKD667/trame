@@ -21,6 +21,7 @@ pub(in crate::math::f64) const IVLN2_H: f64 = 1.44269502162933349609e+00;
 pub(in crate::math::f64) const IVLN2_L: f64 = 1.92596299112661746887e-08;
 
 /// `log2(|x|)` for `|x|` close to 1 (`|x - 1| <= 2^-20`): the series `x - x^2/2 + ...`.
+#[inline]
 pub(super) fn near_one(ax: f64) -> (f64, f64) {
     let t = ax - 1.0;
     let w = (t * t) * (0.5 - t * (0.333_333_333_333_333_333_333_3 - t * 0.25));
@@ -33,6 +34,7 @@ pub(super) fn near_one(ax: f64) -> (f64, f64) {
 
 /// `log2(ax)` for a positive finite `ax` with high word `ix` (`ix = hi(ax) & 0x7fffffff`), by
 /// reduction to `[sqrt(2/3), sqrt(3/2))` and a rational approximation of `log`.
+#[inline]
 pub(super) fn split(ax0: f64, ix0: i32) -> (f64, f64) {
     let mut n: i32 = 0;
     let mut ax = ax0;

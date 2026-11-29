@@ -7,7 +7,7 @@
 //! `scalbn` and `sqrt` are checked bit for bit: their docs say one rounding. The others allow `BOUND` ulp.
 
 use super::super::scalbn::scalbn;
-use super::super::{exp, exp2, exp_m1, ln, powf, sqrt};
+use super::super::{exp, exp_m1, exp2, ln, powf, sqrt};
 use super::ulps;
 
 /// Largest allowed distance in ulp for the functions documented faithful.

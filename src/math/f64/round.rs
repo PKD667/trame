@@ -9,6 +9,7 @@ use super::bits::{SIGN, copysign};
 
 /// Round `x` to the nearest integer, halfway cases away from zero. Keeps the sign of `x`, so
 /// `round(-0.3)` is `-0.0`. NaN, infinities and integers are returned unchanged.
+#[inline]
 pub fn round(x: f64) -> f64 {
     let bits = x.to_bits();
     let e = ((bits >> 52) & 0x7ff) as i64 - 1023;

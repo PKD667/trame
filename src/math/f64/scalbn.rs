@@ -9,6 +9,7 @@ pub(super) const TWOM54: f64 = f64::from_bits(0x3c90_0000_0000_0000);
 pub(super) const HUGE: f64 = 1.0e300;
 pub(super) const TINY: f64 = 1.0e-300;
 
+#[inline]
 pub(super) fn scalbn(x: f64, n: i32) -> f64 {
     let mut x = x;
     let mut hx = hi(x);

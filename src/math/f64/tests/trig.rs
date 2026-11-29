@@ -3,7 +3,7 @@
 extern crate std;
 use std::eprintln;
 
-use super::super::{sin, cos, tan, sin_cos};
+use super::super::{cos, sin, sin_cos, tan};
 use super::{Rng, ulps};
 
 // ============================================================================
@@ -18,11 +18,11 @@ fn sin_special_values() {
     assert!(sin(f64::INFINITY).is_nan(), "sin(+inf) is NaN");
     assert!(sin(f64::NEG_INFINITY).is_nan(), "sin(-inf) is NaN");
     assert!(sin(f64::NAN).is_nan(), "sin(NaN) is NaN");
-    
+
     // Subnormal inputs where sin(x) = x
     let min_sub = f64::from_bits(1);
     assert_eq!(sin(min_sub).to_bits(), min_sub.to_bits());
-    
+
     // pi/4 and nearby values (should be close to std)
     let pi_4 = std::f64::consts::PI / 4.0;
     assert!(ulps(sin(pi_4), pi_4.sin()) <= 2);
@@ -37,11 +37,11 @@ fn cos_special_values() {
     assert!(cos(f64::INFINITY).is_nan(), "cos(+inf) is NaN");
     assert!(cos(f64::NEG_INFINITY).is_nan(), "cos(-inf) is NaN");
     assert!(cos(f64::NAN).is_nan(), "cos(NaN) is NaN");
-    
+
     // Subnormal inputs
     let min_sub = f64::from_bits(1);
     assert_eq!(cos(min_sub), 1.0);
-    
+
     // pi/4 and nearby values
     let pi_4 = std::f64::consts::PI / 4.0;
     assert!(ulps(cos(pi_4), pi_4.cos()) <= 2);
@@ -56,11 +56,11 @@ fn tan_special_values() {
     assert!(tan(f64::INFINITY).is_nan(), "tan(+inf) is NaN");
     assert!(tan(f64::NEG_INFINITY).is_nan(), "tan(-inf) is NaN");
     assert!(tan(f64::NAN).is_nan(), "tan(NaN) is NaN");
-    
+
     // Subnormal inputs where tan(x) = x
     let min_sub = f64::from_bits(1);
     assert_eq!(tan(min_sub).to_bits(), min_sub.to_bits());
-    
+
     // pi/4 and nearby values
     let pi_4 = std::f64::consts::PI / 4.0;
     assert!(ulps(tan(pi_4), pi_4.tan()) <= 2);
@@ -73,18 +73,18 @@ fn sin_cos_special_values() {
     let (s, c) = sin_cos(0.0);
     assert_eq!(s.to_bits(), 0.0_f64.to_bits());
     assert_eq!(c, 1.0);
-    
+
     let (s, c) = sin_cos(-0.0);
     assert_eq!(s.to_bits(), (-0.0_f64).to_bits());
     assert_eq!(c, 1.0);
-    
+
     // Infinity and NaN
     let (s, c) = sin_cos(f64::INFINITY);
     assert!(s.is_nan() && c.is_nan());
-    
+
     let (s, c) = sin_cos(f64::NEG_INFINITY);
     assert!(s.is_nan() && c.is_nan());
-    
+
     let (s, c) = sin_cos(f64::NAN);
     assert!(s.is_nan() && c.is_nan());
 }
@@ -132,8 +132,13 @@ fn log_uniform(r: &mut Rng) -> f64 {
     if r.next() & 1 == 0 { x } else { -x }
 }
 
-const REGIMES: [(&str, Draw); 5] =
-    [("small", small), ("medium", medium), ("any bits", any_bits), ("near k*pi/2", near_multiple), ("log-uniform", log_uniform)];
+const REGIMES: [(&str, Draw); 5] = [
+    ("small", small),
+    ("medium", medium),
+    ("any bits", any_bits),
+    ("near k*pi/2", near_multiple),
+    ("log-uniform", log_uniform),
+];
 
 fn measure(name: &str, ours: fn(f64) -> f64, theirs: fn(f64) -> f64, seed: u64) {
     for (i, (regime, draw)) in REGIMES.iter().enumerate() {

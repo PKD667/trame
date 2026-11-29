@@ -340,7 +340,8 @@ fn fast_path_is_taken_on_domain() {
         for x in &mut v {
             *x = -700.0 + 1405.0 * rng.unit(); // exp's domain, and ln's uses are below
         }
-        // SAFETY: has_avx2_fma() held in require_avx2().
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
         let in_dom = unsafe { exp_in_domain(_mm256_loadu_pd(v.as_ptr())) };
         if in_dom {
             taken += 1;
@@ -378,7 +379,10 @@ fn broken_max_is_caught_on_signed_zeros() {
             let mut r = [0.0_f64; 4];
             // SAFETY: the loop runs over whole groups of 4 (the inputs are multiples of 4 in length).
             unsafe {
-                _mm256_storeu_pd(r.as_mut_ptr(), f(_mm256_loadu_pd(a.as_ptr().add(i)), _mm256_loadu_pd(b.as_ptr().add(i))));
+                _mm256_storeu_pd(
+                    r.as_mut_ptr(),
+                    f(_mm256_loadu_pd(a.as_ptr().add(i)), _mm256_loadu_pd(b.as_ptr().add(i))),
+                );
             }
             for j in 0..4 {
                 if !same(r[j], s::max(a[i + j], b[i + j])) {
@@ -481,7 +485,8 @@ fn trig_fast_path_is_taken_on_domain() {
         for x in &mut v {
             *x = -pio4 + 2.0 * pio4 * rng.unit();
         }
-        // SAFETY: has_avx2_fma() held in require_avx2().
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
         let ok = unsafe { trig_small_in_domain(_mm256_loadu_pd(v.as_ptr())) };
         assert!(ok, "sin/cos guard rejected an in-domain group {v:?}");
     }
@@ -571,7 +576,8 @@ fn exp_bench_domain_takes_fast_path_and_matches() {
     let mut rng = Rng(0x5151);
     let xs: Vec<f64> = (0..N).map(|_| -700.0 + 1400.0 * rng.unit()).collect();
     for c in xs.chunks_exact(4) {
-        // SAFETY: has_avx2_fma() held in require_avx2().
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
         assert!(unsafe { exp_in_domain(_mm256_loadu_pd(c.as_ptr())) }, "guard sent {c:?} to the scalar");
     }
     check_unary("exp", exp_slice, s::exp, &xs);
@@ -610,7 +616,8 @@ fn exp_m1_fast_path_taken_and_all_k_classes_match() {
         xs.push(1.0 + 37.0 * rng.unit());
     }
     for c in xs.chunks_exact(4) {
-        // SAFETY: has_avx2_fma() held in require_avx2().
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
         assert!(unsafe { exp_m1_in_domain(_mm256_loadu_pd(c.as_ptr())) }, "guard rejected a domain group {c:?}");
     }
     check_unary("exp_m1", exp_m1_slice, s::exp_m1, &xs);
@@ -684,7 +691,8 @@ fn log2_fast_path_taken_on_domain() {
         xs.push(f64::MIN_POSITIVE * (1.0 + rng.unit()) * 2.0_f64.powi(rng.next() as i32 & 0x3ff));
     }
     for c in xs.chunks_exact(4) {
-        // SAFETY: has_avx2_fma() held in require_avx2().
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
         assert!(unsafe { log2_in_domain(_mm256_loadu_pd(c.as_ptr())) }, "guard rejected a domain group {c:?}");
     }
     check_unary("log2", log2_slice, s::log2, &xs);
@@ -731,4 +739,483 @@ fn one_ulp_log2_is_caught() {
     let real = unsafe { lane_mismatches(log2_f64x4, &xs) };
     assert!(broken > 0, "the one-ulp change was not caught: the check has no teeth");
     assert_eq!(real, 0, "the real lane log2 disagrees with the scalar");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The new functions: tanh (f64), the f32 slices, and the canonical reductions. Same rules as
+// above: bits, not equality, against the scalar function, on random inputs and the specials.
+
+use crate::math::f32 as s32;
+
+/// The special f32 values, and each one's neighbours up to 4 ulps away on both sides.
+fn specials32() -> Vec<f32> {
+    let base = [
+        0.0_f32,
+        -0.0,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NAN,
+        f32::from_bits(0xff80_0000), // a quiet NaN with the sign set
+        f32::from_bits(0x7f80_0001), // signalling NaN
+        f32::MIN_POSITIVE,
+        -f32::MIN_POSITIVE,
+        f32::MIN_POSITIVE / 2.0,
+        f32::from_bits(1),
+        -f32::from_bits(1),
+        f32::MAX,
+        -f32::MAX,
+        1.0,
+        -1.0,
+        0.5,
+        -0.5,
+        2.0,
+        1.5,
+        -1.5,
+        2.5,
+        3.5,
+        -2.5,
+        22.0,
+        -22.0,
+        21.999_9,
+        -21.999_9,
+        88.72,
+        88.74, // exp's f32 overflow threshold
+        -103.96,
+        -104.0, // exp's f32 underflow
+        2.0_f32.powi(-28),
+        2.0_f32.powi(-29),
+        2.0_f32.powi(-55), // tanh's tiny edge
+        2.0_f32.powi(-54),
+        1.0e-40,
+        -1.0e-40,
+        1.0e30,
+        -1.0e30,
+        std::f32::consts::PI,
+        std::f32::consts::FRAC_PI_2,
+        1.0e6,
+        -1.0e6,
+    ];
+    let mut out = Vec::new();
+    for &v in &base {
+        let mut w = v;
+        out.push(w);
+        for _ in 0..4 {
+            w = next_up32(w);
+            out.push(w);
+        }
+        let mut w = v;
+        for _ in 0..4 {
+            w = next_down32(w);
+            out.push(w);
+        }
+    }
+    out
+}
+
+fn next_up32(x: f32) -> f32 {
+    if x.is_nan() || x == f32::INFINITY {
+        return x;
+    }
+    if x == 0.0 {
+        return f32::from_bits(1);
+    }
+    let b = x.to_bits();
+    f32::from_bits(if x > 0.0 { b + 1 } else { b - 1 })
+}
+
+fn next_down32(x: f32) -> f32 {
+    -next_up32(-x)
+}
+
+fn same32(a: f32, b: f32) -> bool {
+    (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits()
+}
+
+/// The f32 unary inputs: random bit patterns, values in `[lo, hi]`, log-uniform magnitudes, specials.
+fn unary_inputs32(seed: u64, lo: f32, hi: f32, log_lo: i32, log_hi: i32) -> Vec<f32> {
+    let mut rng = Rng(seed);
+    let mut xs = Vec::with_capacity(3 * N / 4 + 500);
+    for _ in 0..N / 4 {
+        xs.push(f32::from_bits(rng.next() as u32));
+    }
+    for _ in 0..N / 4 {
+        xs.push(lo + (hi - lo) * rng.unit() as f32);
+    }
+    for _ in 0..N / 4 {
+        xs.push(rng.log_uniform32(log_lo, log_hi));
+    }
+    xs.extend(specials32());
+    xs
+}
+
+impl Rng {
+    /// A f32 value with a uniform random sign, mantissa, and binary exponent in `[lo, hi]`.
+    fn log_uniform32(&mut self, lo: i32, hi: i32) -> f32 {
+        let e = lo + (self.next() % (hi - lo + 1) as u64) as i32;
+        let frac = (self.next() & ((1 << 23) - 1)) as u32;
+        let sign = ((self.next() & (1 << 63)) >> 32) as u32;
+        f32::from_bits(sign | ((((e + 127) as u32) & 0xff) << 23) | frac)
+    }
+}
+
+/// The mismatches of `lanes` against `scalar` on `xs`, at odd offsets and lengths 0..37 as well.
+fn check_unary32(name: &str, lanes: fn(&[f32], &mut [f32]), scalar: fn(f32) -> f32, xs: &[f32]) {
+    for off in [0_usize, 1, 3] {
+        let input = &xs[off..];
+        let mut buf = std::vec![0.0_f32; input.len() + 1];
+        let out = &mut buf[1..];
+        lanes(input, out);
+        for (i, (&x, &o)) in input.iter().zip(out.iter()).enumerate() {
+            let r = scalar(x);
+            assert!(
+                same32(o, r),
+                "{name}: input {x:e} (bits {:#010x}) at index {i} (offset {off}): lanes {o:e} ({:#010x}), scalar {r:e} ({:#010x})",
+                x.to_bits(),
+                o.to_bits(),
+                r.to_bits()
+            );
+        }
+    }
+    // The lengths 0..37 at an odd offset: the unrolled loop, its vector tail and the scalar tail.
+    for n in 0..37 {
+        let mut buf = std::vec![0.0_f32; n + 1];
+        let out = &mut buf[1..];
+        lanes(&xs[..n], out);
+        for (i, (&x, &o)) in xs[..n].iter().zip(out.iter()).enumerate() {
+            let r = scalar(x);
+            assert!(same32(o, r), "{name}: length {n}: input {x:e} at {i}: lanes {o:e}, scalar {r:e}");
+        }
+    }
+}
+
+fn check_binary32(
+    name: &str,
+    lanes: fn(&[f32], &[f32], &mut [f32]),
+    scalar: fn(f32, f32) -> f32,
+    a: &[f32],
+    b: &[f32],
+) {
+    for off in [0_usize, 1, 3] {
+        let (a, b) = (&a[off..], &b[off..]);
+        let mut buf = std::vec![0.0_f32; a.len() + 1];
+        let out = &mut buf[1..];
+        lanes(a, b, out);
+        for i in 0..a.len() {
+            let r = scalar(a[i], b[i]);
+            assert!(
+                same32(out[i], r),
+                "{name}: inputs ({:e}, {:e}) at index {i} (offset {off}): lanes {:e}, scalar {:e}",
+                a[i],
+                b[i],
+                out[i],
+                r
+            );
+        }
+    }
+}
+
+fn check_ternary32(
+    name: &str,
+    lanes: fn(&[f32], &[f32], &[f32], &mut [f32]),
+    scalar: fn(f32, f32, f32) -> f32,
+    a: &[f32],
+    b: &[f32],
+    c: &[f32],
+) {
+    for off in [0_usize, 1, 3] {
+        let (a, b, c) = (&a[off..], &b[off..], &c[off..]);
+        let mut buf = std::vec![0.0_f32; a.len() + 1];
+        let out = &mut buf[1..];
+        lanes(a, b, c, out);
+        for i in 0..a.len() {
+            let r = scalar(a[i], b[i], c[i]);
+            assert!(
+                same32(out[i], r),
+                "{name}: inputs ({:e}, {:e}, {:e}) at index {i}: lanes {:e}, scalar {:e}",
+                a[i],
+                b[i],
+                c[i],
+                out[i],
+                r
+            );
+        }
+    }
+}
+
+/// `tanh` on f64: the middle branches (|x| < 1 and |x| >= 1), the tiny branch, the over branch, and
+/// the specials, bit for bit against the scalar.
+#[test]
+fn tanh_matches_scalar_bitwise() {
+    if !require_avx2() {
+        return;
+    }
+    let mut rng = Rng(0xabcd);
+    let mut xs: Vec<f64> = Vec::with_capacity(3 * N);
+    for _ in 0..N {
+        xs.push(f64::from_bits(rng.next()));
+    }
+    for _ in 0..N {
+        xs.push(-22.0 + 44.0 * rng.unit());
+    }
+    for _ in 0..N {
+        xs.push(rng.log_uniform(-60, 3));
+    }
+    xs.extend(specials());
+    // The exact edges of tanh's branches: |x| = 1, 2^-55, 22, with their ulp neighbours.
+    for &edge in &[1.0_f64, -1.0, 2.0_f64.powi(-55), -(2.0_f64.powi(-55)), 22.0, -22.0] {
+        let mut w = edge;
+        for _ in 0..4 {
+            xs.push(w);
+            w = next_up(w);
+        }
+        let mut w = edge;
+        for _ in 0..4 {
+            w = next_down(w);
+            xs.push(w);
+        }
+    }
+    check_unary("tanh", tanh_slice, s::tanh, &xs);
+}
+
+#[test]
+fn f32_exact_slices_match_scalar_bitwise() {
+    if !require_avx2() {
+        return;
+    }
+    // sqrt: all of f32's range; the floor family: moderate magnitudes.
+    let xs_sqrt = unary_inputs32(0x9001, -1.0e30, 1.0e30, -126, 127);
+    check_unary32("f32 sqrt", sqrt_f32_slice, s32::sqrt, &xs_sqrt);
+    let xs_round = unary_inputs32(0x9002, -1.0e6, 1.0e6, -140, 30);
+    check_unary32("f32 floor", floor_f32_slice, s32::floor, &xs_round);
+    check_unary32("f32 ceil", ceil_f32_slice, s32::ceil, &xs_round);
+    check_unary32("f32 trunc", trunc_f32_slice, s32::trunc, &xs_round);
+    check_unary32("f32 round_ties_even", round_ties_even_f32_slice, s32::round_ties_even, &xs_round);
+}
+
+#[test]
+fn f32_min_max_match_scalar_bitwise() {
+    if !require_avx2() {
+        return;
+    }
+    let mut rng = Rng(0x9003);
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    for _ in 0..N / 2 {
+        a.push(f32::from_bits(rng.next() as u32));
+        b.push(f32::from_bits(rng.next() as u32));
+    }
+    let sp = specials32();
+    for &x in &sp {
+        for &y in &sp {
+            a.push(x);
+            b.push(y);
+        }
+    }
+    check_binary32("f32 max", max_f32_slice, s32::max, &a, &b);
+    check_binary32("f32 min", min_f32_slice, s32::min, &a, &b);
+}
+
+#[test]
+fn f32_mul_add_matches_scalar_bitwise() {
+    if !require_avx2() {
+        return;
+    }
+    let mut rng = Rng(0x9004);
+    let mut a = Vec::new();
+    let mut b = Vec::new();
+    let mut c = Vec::new();
+    for _ in 0..N / 2 {
+        a.push(f32::from_bits(rng.next() as u32));
+        b.push(rng.log_uniform32(-100, 100));
+        c.push(f32::from_bits(rng.next() as u32));
+    }
+    let sp = specials32();
+    for &x in &sp {
+        for &y in sp.iter().step_by(3) {
+            for &z in sp.iter().step_by(7) {
+                a.push(x);
+                b.push(y);
+                c.push(z);
+            }
+        }
+    }
+    check_ternary32("f32 mul_add", mul_add_f32_slice, s32::mul_add, &a, &b, &c);
+}
+
+#[test]
+fn f32_widened_slices_match_scalar_bitwise() {
+    if !require_avx2() {
+        return;
+    }
+    // exp: the f32 range of exp's argument; ln: positive magnitudes; tanh, sin, cos: wide ranges.
+    let mut rng = Rng(0x9005);
+    let mut xs_exp: Vec<f32> = unary_inputs32(0x9005, -100.0, 100.0, -140, 10);
+    // The tiny-|x| branch of exp (|x| < 2^-28 widened) and the overflow edge.
+    for _ in 0..N / 8 {
+        xs_exp.push(rng.log_uniform32(-130, -20));
+    }
+    check_unary32("f32 exp", exp_f32_slice, s32::exp, &xs_exp);
+
+    let xs_ln: Vec<f32> = {
+        let mut rng = Rng(0x9006);
+        let mut xs = Vec::new();
+        for _ in 0..N / 4 {
+            xs.push(rng.log_uniform32(-126, 127));
+        }
+        for _ in 0..N / 4 {
+            xs.push(1.0 + rng.unit() as f32);
+        }
+        xs.extend(specials32());
+        xs
+    };
+    check_unary32("f32 ln", ln_f32_slice, s32::ln, &xs_ln);
+
+    let xs_tanh = unary_inputs32(0x9007, -30.0, 30.0, -140, 8);
+    check_unary32("f32 tanh", tanh_f32_slice, s32::tanh, &xs_tanh);
+
+    let xs_trig = unary_inputs32(0x9008, -4.0, 4.0, -140, 8);
+    check_unary32("f32 sin", sin_f32_slice, s32::sin, &xs_trig);
+    check_unary32("f32 cos", cos_f32_slice, s32::cos, &xs_trig);
+}
+
+/// The canonical reductions: the lane sum and dot against the scalar's multi-accumulator loop,
+/// bit for bit, over random values, the specials, and the lengths 0..37.
+#[test]
+fn reductions_match_scalar_order_bitwise() {
+    if !require_avx2() {
+        return;
+    }
+    let mut rng = Rng(0x9009);
+    let mut xs = Vec::new();
+    let mut ys = Vec::new();
+    for _ in 0..N / 2 {
+        // Moderate magnitudes, mixed signs: the sums are sensitive to the order.
+        xs.push((rng.unit() - 0.5) * 1.0e6);
+        ys.push((rng.unit() - 0.5) * 1.0e6);
+    }
+    for _ in 0..N / 8 {
+        // Large and small mixed, so the lane order matters.
+        xs.push(rng.log_uniform(-100, 100));
+        ys.push(rng.log_uniform(-100, 100));
+    }
+    xs.extend([0.0, -0.0, f64::INFINITY, f64::NEG_INFINITY, f64::NAN, f64::MAX, -f64::MAX, 1.0e-300]);
+    ys.extend([f64::NEG_INFINITY, 0.0, 1.0, -1.0, 1.0e300, f64::NAN, 0.0, -0.0]);
+
+    for n in 0..37.min(xs.len() + 1) {
+        // The scalar's canonical 4-lane order.
+        let mut acc = [0.0_f64; 4];
+        for (i, &x) in xs[..n].iter().enumerate() {
+            acc[i % 4] += x;
+        }
+        let want = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
+        let got = unsafe { sum_f64_slice(&xs[..n]) };
+        assert_eq!(
+            want.to_bits(),
+            got.to_bits(),
+            "sum_f64_slice: length {n}: scalar {want:e} ({:#018x}), lanes {got:e} ({:#018x})",
+            want.to_bits(),
+            got.to_bits()
+        );
+
+        let mut acc = [0.0_f64; 4];
+        for (i, (&x, &y)) in xs[..n].iter().zip(&ys[..n]).enumerate() {
+            acc[i % 4] += x * y;
+        }
+        let want = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
+        let got = unsafe { dot_f64_slice(&xs[..n], &ys[..n]) };
+        assert_eq!(want.to_bits(), got.to_bits(), "dot_f64_slice: length {n}: scalar {want:e}, lanes {got:e}");
+
+        // The f32 order, on the f32 copies of the same inputs.
+        let xs32: Vec<f32> = xs[..n].iter().map(|&x| x as f32).collect();
+        let ys32: Vec<f32> = ys[..n].iter().map(|&y| y as f32).collect();
+        let mut acc = [0.0_f32; 8];
+        for (i, &x) in xs32.iter().enumerate() {
+            acc[i % 8] += x;
+        }
+        let want = ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7]));
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
+        let got = unsafe { sum_f32_slice(&xs32) };
+        assert_eq!(want.to_bits(), got.to_bits(), "sum_f32_slice: length {n}: scalar {want:e}, lanes {got:e}");
+
+        let mut acc = [0.0_f32; 8];
+        for (i, (&x, &y)) in xs32.iter().zip(&ys32).enumerate() {
+            acc[i % 8] += x * y;
+        }
+        let want = ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7]));
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
+        let got = unsafe { dot_f32_slice(&xs32, &ys32) };
+        assert_eq!(want.to_bits(), got.to_bits(), "dot_f32_slice: length {n}: scalar {want:e}, lanes {got:e}");
+    }
+
+    // The full length, and a longer one: the vector main loop, the tail, and the tree.
+    let xs: Vec<f64> = xs.iter().copied().chain((0..5).map(|i| 1.0 + i as f64)).collect();
+    let _ys: Vec<f64> = ys.iter().copied().chain((0..5).map(|i| 2.0 - i as f64)).collect();
+    for n in [xs.len() - 5, xs.len()] {
+        let mut acc = [0.0_f64; 4];
+        for (i, &x) in xs[..n].iter().enumerate() {
+            acc[i % 4] += x;
+        }
+        let want = (acc[0] + acc[1]) + (acc[2] + acc[3]);
+        // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+        // assert makes); has_avx2_fma() held in require_avx2().
+        let got = unsafe { sum_f64_slice(&xs[..n]) };
+        assert_eq!(want.to_bits(), got.to_bits(), "sum_f64_slice: length {n}");
+    }
+}
+
+/// The public slice APIs dispatch to the lane backend here (this CPU has AVX2+FMA), so the public
+/// `sum_slice`, `dot_slice` and the unary slices must agree with the lane functions bit for bit.
+#[test]
+fn public_slice_apis_match_the_lane_functions() {
+    if !require_avx2() {
+        return;
+    }
+    let mut rng = Rng(0x9010);
+    let xs: Vec<f64> = (0..1000).map(|_| (rng.unit() - 0.5) * 100.0).collect();
+    let ys: Vec<f64> = (0..1000).map(|_| (rng.unit() - 0.5) * 100.0).collect();
+    // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+    // assert makes); has_avx2_fma() held in require_avx2().
+    let want = unsafe { sum_f64_slice(&xs) };
+    assert_eq!(want.to_bits(), crate::math::f64::sum_slice(&xs).to_bits(), "f64 sum_slice");
+    // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+    // assert makes); has_avx2_fma() held in require_avx2().
+    let want = unsafe { dot_f64_slice(&xs, &ys) };
+    assert_eq!(want.to_bits(), crate::math::f64::dot_slice(&xs, &ys).to_bits(), "f64 dot_slice");
+
+    let xs32: Vec<f32> = xs.iter().map(|&x| x as f32).collect();
+    let ys32: Vec<f32> = ys.iter().map(|&y| y as f32).collect();
+    // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+    // assert makes); has_avx2_fma() held in require_avx2().
+    let want = unsafe { sum_f32_slice(&xs32) };
+    assert_eq!(want.to_bits(), crate::math::f32::sum_slice(&xs32).to_bits(), "f32 sum_slice");
+    // SAFETY: M2: the lane output equals the scalar's bit for bit (that is the claim the
+    // assert makes); has_avx2_fma() held in require_avx2().
+    let want = unsafe { dot_f32_slice(&xs32, &ys32) };
+    assert_eq!(want.to_bits(), crate::math::f32::dot_slice(&xs32, &ys32).to_bits(), "f32 dot_slice");
+
+    // The unary public slices: every f64 one, on the same inputs, against the scalar.
+    let mut out = std::vec![0.0; xs.len()];
+    crate::math::f64::exp_slice(&xs, &mut out);
+    for (i, (&x, &o)) in xs.iter().zip(&out).enumerate() {
+        assert_eq!(s::exp(x).to_bits(), o.to_bits(), "f64 exp_slice at {i}");
+    }
+    crate::math::f64::tanh_slice(&xs, &mut out);
+    for (i, (&x, &o)) in xs.iter().zip(&out).enumerate() {
+        assert_eq!(s::tanh(x).to_bits(), o.to_bits(), "f64 tanh_slice at {i}");
+    }
+    let mut out32 = std::vec![0.0_f32; xs32.len()];
+    crate::math::f32::exp_slice(&xs32, &mut out32);
+    for (i, (&x, &o)) in xs32.iter().zip(&out32).enumerate() {
+        assert_eq!(s32::exp(x).to_bits(), o.to_bits(), "f32 exp_slice at {i}");
+    }
+    crate::math::f32::sqrt_slice(&xs32, &mut out32);
+    for (i, (&x, &o)) in xs32.iter().zip(&out32).enumerate() {
+        assert_eq!(s32::sqrt(x).to_bits(), o.to_bits(), "f32 sqrt_slice at {i}");
+    }
 }

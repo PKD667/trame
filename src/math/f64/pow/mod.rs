@@ -14,6 +14,7 @@ const TINY: f64 = 1.0e-300;
 /// `x^y`. Error below 1 ulp against the true value, as fdlibm claims (checked against glibc in `tests/sweep.rs`).
 /// Follows the C special cases: `powf(x, 0) = 1`, `powf(NaN, y) = NaN` unless `y = 0`, a negative
 /// `x` with a non-integer `y` gives NaN.
+#[inline]
 pub fn powf(x: f64, y: f64) -> f64 {
     let hx = hi(x) as i32;
     let lx = lo(x);

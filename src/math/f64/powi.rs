@@ -6,6 +6,7 @@
 //! one rounding per multiplication, so it grows with `log2 |n|`; there is no correctly-rounded claim.
 
 /// `x` to the integer power `n`: `x^n` for `n >= 0`, `1 / x^|n|` for `n < 0`. `powi(x, 0)` is 1.
+#[inline]
 pub fn powi(x: f64, n: i32) -> f64 {
     let mut base = x;
     let mut e = n.unsigned_abs();

@@ -31,6 +31,7 @@ impl Rng {
 }
 
 /// Distance in units in the last place between two non-NaN values; `+0` and `-0` are 0 apart.
+#[inline]
 pub(super) fn ulps(a: f64, b: f64) -> u64 {
     fn ordered(x: f64) -> i64 {
         let b = x.to_bits() as i64;

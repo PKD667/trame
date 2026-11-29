@@ -105,11 +105,13 @@ fn check_attr(a: &Attribute) -> syn::Result<()> {
     Ok(())
 }
 
-/// Marks `fn f(x: &I, slot: &mut S, cx: &C)` as a `parallel!` item and generates the hidden key
-/// function `__trame_key_f(x: &I) -> usize`, whose body is the given expression (INTERFACE.md 5.4).
-/// The function itself is unchanged. The expression may name the first parameter.
+/// Marks `fn f(x: &I, slot: &mut S, cx: &C)` as a `parallel!` item (INTERFACE.md 5.4). The function
+/// itself is unchanged; the attribute adds the hidden kind `__trame_kind_f` that `parallel!` reads.
+/// `key = <expr>` names the key, an expression over the first parameter, and generates the hidden key
+/// function `__trame_key_f(x: &I) -> usize` whose body it is. `key = index` (the bare identifier) is
+/// the positional form: item i folds into slot i, and no key function is made.
 ///
-/// `#[trame::item(key = x.index as usize)]`
+/// `#[trame::item(key = x.index as usize)]`, `#[trame::item(key = index)]`
 #[proc_macro_attribute]
 pub fn item(attr: TokenStream, item: TokenStream) -> TokenStream {
     expand_item(attr.into(), item).unwrap_or_else(|e| e.to_compile_error()).into()
@@ -139,29 +141,74 @@ fn expand_item(attr: TokenStream2, item: TokenStream) -> syn::Result<TokenStream
     let Pat::Ident(first_name) = &*first.pat else {
         return Err(syn::Error::new_spanned(&first.pat, "the item's first parameter must be a plain name"));
     };
-    if !matches!(&*first.ty, Type::Reference(r) if r.mutability.is_none()) {
+    let Type::Reference(first_ref) = &*first.ty else {
+        return Err(syn::Error::new_spanned(&first.ty, "the item's first parameter is `&I`"));
+    };
+    if first_ref.mutability.is_some() {
         return Err(syn::Error::new_spanned(&first.ty, "the item's first parameter is `&I`"));
     }
+    let elem = first_ref.elem.clone();
     if !matches!(&*second.ty, Type::Reference(r) if r.mutability.is_some()) {
         return Err(syn::Error::new_spanned(&second.ty, "the item's second parameter is `&mut S`"));
     }
     if !matches!(&*third.ty, Type::Reference(r) if r.mutability.is_none()) {
         return Err(syn::Error::new_spanned(&third.ty, "the item's third parameter is `&C`"));
     }
-    let key_fn = key_ident(&f.sig.ident);
     let (name, ty, vis) = (&first_name.ident, &first.ty, &f.vis);
+    let kind = kind_ident(&f.sig.ident);
+    // The positional form: the key is the bare identifier `index`, kappa(i, x) = i (INTERFACE.md 5.4).
+    let positional = match &key {
+        Expr::Path(p) => {
+            !p.path.leading_colon.is_some()
+                && p.path.segments.len() == 1
+                && p.path.segments[0].ident == "index"
+                && matches!(p.path.segments[0].arguments, PathArguments::None)
+        }
+        _ => false,
+    };
+    if positional {
+        return Ok(quote! {
+            #f
+            #[doc(hidden)]
+            #[allow(non_camel_case_types)]
+            #vis struct #kind;
+            impl ::trame::__rt::Kind for #kind {
+                type Input = #elem;
+                fn fold<S, C, F>(&self, f: F, cx: &C, items: &[#elem], slots: &mut [S])
+                where
+                    F: Fn(&#elem, &mut S, &C),
+                {
+                    ::trame::__rt::parallel_positional(f, cx, items, slots)
+                }
+            }
+        });
+    }
+    let key_fn = key_ident(&f.sig.ident);
     Ok(quote! {
         #f
         #[doc(hidden)]
         #vis fn #key_fn(#name: #ty) -> usize {
             #key
         }
+        #[doc(hidden)]
+        #[allow(non_camel_case_types)]
+        #vis struct #kind;
+        impl ::trame::__rt::Kind for #kind {
+            type Input = #elem;
+            fn fold<S, C, F>(&self, f: F, cx: &C, items: &[#elem], slots: &mut [S])
+            where
+                F: Fn(&#elem, &mut S, &C),
+            {
+                ::trame::__rt::parallel(#key_fn, f, cx, items, slots)
+            }
+        }
     })
 }
 
 /// `parallel!(f, &cx, &items, &mut slots)`: apply the item `f` to `items` (INTERFACE.md 5.4). Answers `()`.
-/// Aborts, before any item runs, when some item's key is not below `slots.len()`. Without
-/// `--cfg trame_checked` (set by `cargo trame`) it is a compile error.
+/// Aborts when some item's key is not below `slots.len()`, after the items before its own 256-item block
+/// have run; a positional item (`key = index`) aborts before any item runs, when `items.len()` exceeds
+/// `slots.len()`. Without `--cfg trame_checked` (set by `cargo trame`) it is a compile error.
 #[proc_macro]
 pub fn parallel(input: TokenStream) -> TokenStream {
     expand_parallel(input.into()).unwrap_or_else(|e| e.to_compile_error()).into()
@@ -178,19 +225,19 @@ fn expand_parallel(input: TokenStream2) -> syn::Result<TokenStream2> {
     let Expr::Path(fp) = &f else {
         return Err(syn::Error::new_spanned(&f, "parallel!: the first argument is the name of an item function"));
     };
-    let mut key_path = fp.clone();
-    let last = key_path.path.segments.last_mut().expect("a path has a segment");
+    let mut kind_path = fp.clone();
+    let last = kind_path.path.segments.last_mut().expect("a path has a segment");
     if !matches!(last.arguments, PathArguments::None) {
         return Err(syn::Error::new_spanned(&f, "parallel!: an item function cannot be generic"));
     }
-    last.ident = key_ident(&last.ident);
+    last.ident = kind_ident(&last.ident);
     Ok(quote! {
         {
             #[cfg(not(trame_checked))]
             compile_error!("this build needs a cfg: use `cargo trame` (the checker), or set RUSTFLAGS=\"--cfg trame_checked\" to build without it (INTERFACE.md, Checked builds; src/backends/README.md, Build and run)");
             #[cfg(trame_checked)]
             ::trame::__check::item(&#f);
-            ::trame::__rt::parallel(#key_path, #f, #cx, #items, #slots)
+            ::trame::__rt::dispatch(&#kind_path, #f, #cx, #items, #slots)
         }
     })
 }
@@ -229,4 +276,9 @@ pub fn step(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// The hidden key function of item `f`.
 fn key_ident(f: &Ident) -> Ident {
     format_ident!("__trame_key_{}", f)
+}
+
+/// The hidden kind marker of item `f`, on which `#[trame::item]` implements `trame::__rt::Kind`.
+fn kind_ident(f: &Ident) -> Ident {
+    format_ident!("__trame_kind_{}", f)
 }

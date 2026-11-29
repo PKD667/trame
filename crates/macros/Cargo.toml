@@ -3,6 +3,7 @@ name = "trame-macros"
 version = "0.1.0"
 edition = "2024"
 description = "#[message], #[item] and parallel!: the attributes and macro that write trame's surface code."
+license = "MIT OR Apache-2.0"
 
 # A proc-macro crate. Its accepted grammar is the surface in lib.rs and INTERFACE.md 5.4.
 [lib]

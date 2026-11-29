@@ -25,6 +25,7 @@ mod pow;
 mod powi;
 mod round;
 mod scalbn;
+mod slice;
 mod sqrt;
 mod trig;
 
@@ -39,6 +40,7 @@ pub use misc::{cbrt, exp2, hypot, log2, log10};
 pub use pow::powf;
 pub use powi::powi;
 pub use round::round;
+pub use slice::*;
 pub use sqrt::sqrt;
 pub use trig::{cos, sin, sin_cos, tan};
 

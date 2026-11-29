@@ -10,6 +10,7 @@
 
 /// Correctly rounded square root. `sqrt(-0.0)` is `-0.0`; negative inputs give NaN; NaN is returned
 /// as is (its payload is unspecified by IEEE 754, see INTERFACE.md, Requirement (Floating point)).
+#[inline]
 pub fn sqrt(x: f64) -> f64 {
     if x.is_nan() {
         return x;

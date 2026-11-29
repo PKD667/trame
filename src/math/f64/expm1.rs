@@ -17,6 +17,7 @@ pub(super) const Q5: f64 = -2.01099218183624371326e-07;
 
 /// `e^x - 1`, accurate for small `x`. Error below 1 ulp against the true value (fdlibm's claim;
 /// checked against glibc in `tests/sweep.rs`). `exp_m1(-inf)` is `-1`, `exp_m1(+inf)` is `+inf`.
+#[inline]
 pub fn exp_m1(x: f64) -> f64 {
     let mut x = x;
     let hx0 = hi(x);

@@ -18,6 +18,7 @@ pub(in crate::math::f64) const LG2_L: f64 = -1.90465429995776804525e-09;
 pub(in crate::math::f64) const OVT: f64 = 8.0085662595372944372e-17;
 
 /// Finish `pow`: `s` is the sign of the result, `(t1, t2)` is `log2(|x|)`, `y` the exponent.
+#[inline]
 pub(super) fn finish(y: f64, s: f64, t1: f64, t2: f64) -> f64 {
     let y1 = with_lo(y, 0);
     let p_l0 = (y - y1) * t1 + y * t2;
