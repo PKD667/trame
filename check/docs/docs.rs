@@ -1,12 +1,14 @@
 //! The documents agree with the tree: every public name at the crate root is listed in INTERFACE.md's
-//! surface table, and no file cites the removed specification by its old name.
+//! surface table, and no file cites the removed specification by its old name. Not a test of the
+//! crate: it reads the whole tracked tree (the `docs` check of nix/checks.nix compiles it with plain
+//! `rustc --test` over that tree), which the crate's sandboxed source does not contain.
 
 use std::path::Path;
 
 /// Every `pub fn` and `pub use` exported by the math modules, from the source text.
 fn math_exports(file: &str) -> Vec<String> {
     let mut names = Vec::new();
-    for line in std::fs::read_to_string(file).unwrap_or_default().lines() {
+    for line in std::fs::read_to_string(file).expect("a math module is readable").lines() {
         if let Some(rest) = line.strip_prefix("pub use ") {
             let tail = rest.trim_end_matches(';').rsplit("::").next().unwrap_or("");
             for n in tail.trim_start_matches('{').trim_end_matches('}').split(',') {
@@ -78,8 +80,8 @@ fn interface_lists_every_export() {
 }
 
 fn scan(dir: &Path, needle: &str, hits: &mut Vec<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for e in entries.flatten() {
+    for e in std::fs::read_dir(dir).expect("a directory of the tree is readable") {
+        let e = e.expect("a directory entry is readable");
         let p = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
         if name == "target" || name.starts_with('.') || name == "result" {

@@ -31,8 +31,8 @@ mpi = ["dep:libc", "dep:mpi"]
 seq = []
 lock = ["dep:libc", "dep:mpi"]
 # <<< backends
-# Lane sub-backends for parallel! (src/parallel/): at most one; none is the scalar fold, the reference. Not yet
-# wired into parallel! (src/parallel/lane.rs). AVX2 (x86-64-v3) and AVX-512 (x86-64-v4: F, BW, DQ, VL).
+# SIMD for the slice math under parallel! (src/math/lanes/): at most one; none is the scalar fold, the reference.
+# AVX2 (x86-64-v3) and AVX-512 (x86-64-v4: F, BW, DQ, VL).
 lanes-avx2 = []
 lanes-avx512 = []
 

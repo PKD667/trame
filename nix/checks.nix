@@ -246,6 +246,14 @@ in
     inherit unsafe-registry;
     inherit debug-dump;
     inherit simd-math;
+    # The documents against the tree (check/docs/docs.rs): reads README.md, INTERFACE.md, docs/, crates/cli and the
+    # sources, which the root crate's sandboxed source deliberately lacks (nix/tree.nix), so it is no crate test.
+    docs = pkgs.runCommand "trame-docs" { nativeBuildInputs = [ pkgs.rustc pkgs.gcc ]; } ''
+      cd ${pkgs.lib.fileset.toSource { root = ../.; fileset = pkgs.lib.fileset.gitTracked ../.; }}
+      CARGO_MANIFEST_DIR=$PWD rustc --edition 2024 --test check/docs/docs.rs -o $TMPDIR/docs
+      $TMPDIR/docs
+      touch $out
+    '';
     fmt = pkgs.runCommand "trame-fmt" { nativeBuildInputs = [ pkgs.rustfmt pkgs.findutils ]; } ''
       cd ${tree.fmtSrc}
       find . -name '*.rs' -print0 | xargs -0 rustfmt --check --edition 2024 --config-path rustfmt.toml

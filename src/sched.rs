@@ -50,10 +50,6 @@ impl Weight {
         Weight((w * 65535.0 + 0.5) as u16)
     }
 
-    pub fn to_f64(self) -> f64 {
-        f64::from(self.0) / f64::from(u16::MAX)
-    }
-
     /// The pass a step of this weight gains per unit of service; 0 for weight 0 (not counted).
     pub fn stride(self) -> u64 {
         if self.0 == 0 { 0 } else { (u64::from(u16::MAX) << 24) / u64::from(self.0) }

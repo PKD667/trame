@@ -132,11 +132,6 @@ impl Transport {
         panic!("trame: worker {w} panicked: {message}");
     }
 
-    /// The launch's start time on `CLOCK_MONOTONIC`, written by the leader before the launch barrier.
-    pub fn start(&self) -> u64 {
-        self.win().word(START).load(Acquire)
-    }
-
     /// Leader only, before the launch barrier.
     pub(crate) fn set_start(&self, nanos: u64) {
         self.win().word(START).store(nanos, Release);
