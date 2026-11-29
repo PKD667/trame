@@ -7,7 +7,7 @@
 \* SLEEP is a count of the agents between their fetch_add and their fetch_sub (COUNTED = TRUE, the code now), or
 \* the flag of the earlier code (COUNTED = FALSE: store 1 before the sleep, store 0 after it), kept to show that
 \* the flag loses a wake-up at N >= 2 (counterexamples/epoch-flag-k2.txt).
-\* LOCKED models XPORT (roles/worker.rs 39): an agent takes it before sleep_on and holds it until sleep_on returns, so
+\* LOCKED models XPORT (roles/worker.rs 44): an agent takes it before sleep_on and holds it until sleep_on returns, so
 \* at most one agent of a rank is inside sleep_on. LOCKED = FALSE is the word's protocol alone, which is what
 \* epoch.rs claims and what the leader's word sees; LOCKED = TRUE is the worker rank as it runs.
 \* Not modelled: timeouts (until = None), the leader's word (same protocol), weaker
@@ -34,7 +34,7 @@ vars == <<E, sleep, cond, seen, pcw, pcb, bumps, ld, lock>>
 \* Sleeper program counters, with the epoch.rs line each one is:
 \*  r1     seen := E                     (epoch.rs 42, the caller's read)
 \*  r2     if cond then done else acq    (the caller's condition check)
-\*  acq    take XPORT                    (worker.rs 155, `idle`; a no-op unless LOCKED)
+\*  acq    take XPORT                    (worker.rs 268, `idle`; a no-op unless LOCKED)
 \*  r2b    if E # seen then r1 else r3   (epoch.rs 104, the loop's first test; r1 releases XPORT)
 \*  r3     SLEEP += 1 (flag: := 1)       (epoch.rs 113, fetch_add)
 \*  r4     if E # seen then SLEEP -= 1; r1 (epoch.rs 117-118, the Dekker re-read)
