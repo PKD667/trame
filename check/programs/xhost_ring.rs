@@ -60,9 +60,10 @@ fn ring(
     tick: &mut Option<u64>,
     reported: &mut bool,
 ) -> Status {
+    // The loops are the step language's (src/flow.rs): a counted `for` over the items to send, and a
+    // `drain` per received kind — `while` is not a loop of a step, and the checker refuses it.
     let mut moved = false;
-    while *sent < ITEMS {
-        let seq = *sent;
+    for seq in *sent..ITEMS {
         if trame::send(*to, Item { seq, val: seq * (*g + 1) + 7 }).is_err() {
             break;
         }
@@ -70,16 +71,18 @@ fn ring(
         *sent += 1;
         moved = true;
     }
-    while let Some(it) = trame::recv::<Item>() {
+    // A route of capacity C holds at most C unreceived messages, so these bounds never stop a
+    // receiver that has work: a capped drain is a step that runs again.
+    let items = trame::drain::<Item, 4>(|it| {
         assert_eq!(it.seq, *got, "an item out of order, lost or duplicated");
         *got += 1;
         *sum += it.val;
-        moved = true;
-    }
-    while let Some(t) = trame::recv::<Tick>() {
+    });
+    let ticks = trame::drain::<Tick, 4>(|t| {
         assert!(tick.is_none_or(|p| t.seq > p), "a lossy route delivered an older tick after a newer");
         *tick = Some(t.seq);
-    }
+    });
+    moved |= items.taken > 0 || ticks.taken > 0;
     if *sent == ITEMS && *got == ITEMS {
         if !*reported {
             if trame::send(Leader, Report { k: u64::from(*k), from: *from, count: *got, sum: *sum }).is_err() {

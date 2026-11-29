@@ -36,6 +36,18 @@ pub(crate) mod op {
     pub const EPOCH_BUMP: u8 = 18;
     pub const DROP: u8 = 19;
     pub const MARK: u8 = 20;
+    /// A leader's send to a worker succeeded or answered `Full`.
+    pub const LEADER_SEND: u8 = 21;
+    /// A leader's take of a message addressed to it.
+    pub const LEADER_RECV: u8 = 22;
+    /// A worker panicked and the run aborted.
+    pub const PANIC: u8 = 23;
+    /// A launch was refused.
+    pub const REFUSED: u8 = 24;
+    /// The run was deadlocked and was ended for it.
+    pub const DEADLOCK: u8 = 25;
+    /// A leader edit began holding its target's fields.
+    pub const EDIT_HOLD: u8 = 26;
 }
 
 /// The one entry point of the recorder: one line at a call site records (op, a, b). Arguments must
@@ -76,7 +88,10 @@ mod imp {
     use crate::vocab::End;
 
     pub(crate) fn boot(_rank: u32, _host: u32) {}
+    #[allow(dead_code)]
     pub(crate) fn spawn_id() {}
+    #[allow(dead_code)]
+    pub(crate) fn set_agent_id(_id: u8) {}
     pub(crate) fn dump() {}
     #[inline(always)]
     pub(crate) fn check_requested() {}
@@ -85,12 +100,22 @@ mod imp {
     #[inline(always)]
     pub(crate) fn got<_M>(_hit: bool) {}
     #[inline(always)]
-    pub(crate) fn wait_room<_M>() {}
+    pub(crate) fn waited(_frame: bool, _rooms: u64) {}
     #[inline(always)]
-    pub(crate) fn wait_frame() {}
+    pub(crate) fn leader_sent<_M>(_to: crate::vocab::WorkerId, _answer: &Result<(), crate::io::Full>) {}
     #[inline(always)]
-    pub(crate) fn waited(_waiting: bool, _frame: bool, _rooms: u64) {}
+    pub(crate) fn leader_got<_M>(_hit: bool) {}
+    #[inline(always)]
+    pub(crate) fn refused(_r: &crate::launch::Refused) {}
+    #[inline(always)]
+    pub(crate) fn panicked(_worker: Option<usize>) {}
+    #[inline(always)]
+    pub(crate) fn deadlocked(_worker: Option<usize>, _mask: u64) {}
+    #[inline(always)]
+    pub(crate) fn edit_hold(_target: &Target) {}
     pub(crate) fn edit(_target: &Target) {}
+    pub(crate) fn edit_skipped(_target: &Target) {}
+    pub(crate) fn write_manifest(_host: u32, _hosts: u32, _plan: &crate::launch::Plan) {}
 }
 
 #[cfg(debug_dump)]
@@ -102,17 +127,21 @@ mod imp {
 
     use crate::backend::{Backend, Selected, Target};
     use crate::io::Message;
+    use crate::launch::Refused;
     use crate::vocab::End;
-    use alloc::vec::Vec;
     use core::alloc::GlobalAlloc;
     use core::cell::Cell;
-    use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, AtomicU32, AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU16, AtomicU32, AtomicU64, Ordering};
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
     use std::path::PathBuf;
     use std::sync::{Mutex, OnceLock, PoisonError};
     use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
     /// One record (docs/debug.md): fixed 32 bytes, little-endian in the file. `t` is nanoseconds
-    /// since this process's launch; the rest are the op's two words and the process's identity.
+    /// since this process's launch; the rest are the op's two words and the process's identity. `op`
+    /// is an atomic and is written last (Release) and read first (Acquire), so a dump concurrent
+    /// with a record's write sees either op 0 (slot not finished; skipped) or the record whole.
     #[repr(C)]
     pub(super) struct Record {
         t: u64,
@@ -121,7 +150,7 @@ mod imp {
         rank: u32,
         host: u16,
         agent: u8,
-        op: u8,
+        op: AtomicU8,
     }
 
     /// The arena, one per process, or null when the process did not boot: `TRAME_DUMP_BYTES` bytes,
@@ -149,7 +178,7 @@ mod imp {
     static T0_WALL: AtomicU64 = AtomicU64::new(0);
     /// What `TRAME_DUMP_DIR` named, or unset when the process did not boot.
     static DIR: OnceLock<PathBuf> = OnceLock::new();
-    /// One dump at a time; dumping allocates, and is a cold path.
+    /// One dump at a time; dumping is a cold path.
     static WRITE: Mutex<()> = Mutex::new(());
     /// The next agent id of a spawned thread; 0 is the main thread's, so the ids are dense from it.
     static NEXT_AGENT: AtomicU64 = AtomicU64::new(1);
@@ -161,15 +190,23 @@ mod imp {
 
     /// SIGUSR1 on the targets the backends run on (Linux).
     const SIGUSR1: i32 = 10;
-    /// `signal(2)`'s error return.
-    const SIG_ERR: usize = usize::MAX;
 
-    // SAFETY: the four libc items below are declared exactly as glibc and POSIX define them (sigaction,
-    // sigemptyset, signal and raise); nothing here calls them outside that contract (CONTRACT.md M1: no block
-    // is shared, the arena is this process's own).
+    /// `sigaction(2)`'s struct, as glibc defines it on Linux: the handler, the mask (a 128-byte
+    /// `sigset_t`; zeroed, which is `sigemptyset`), the flags and the restorer. Only a plain handler
+    /// is installed, so no `SA_SIGINFO` variant is needed.
+    #[repr(C)]
+    struct SigAction {
+        handler: usize,
+        mask: [u64; 16],
+        flags: i32,
+        restorer: usize,
+    }
+
+    // SAFETY: the libc item below is declared exactly as glibc and POSIX define it (`sigaction`); nothing
+    // here calls it outside that contract (CONTRACT.md M1: no block is shared, the arena is this process's own).
     unsafe extern "C" {
-        /// The C library's `signal(2)`, linked by `std` on this target. The dump links nothing new.
-        fn signal(signum: i32, handler: usize) -> usize;
+        /// The C library's `sigaction(2)`, linked by `std` on this target. The dump links nothing new.
+        fn sigaction(signum: i32, act: *const SigAction, old: *mut SigAction) -> i32;
     }
 
     /// The SIGUSR1 handler: one atomic store and nothing else, so it is async-signal-safe (no
@@ -207,25 +244,92 @@ mod imp {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             return;
         }
-        let r = Record {
-            t: elapsed(),
-            a,
-            b,
-            rank: RANK.load(Ordering::Relaxed),
-            host: HOST.load(Ordering::Relaxed),
-            agent: agent_id(),
-            op,
-        };
         // SAFETY: `at` is below `LIMIT`, so inside the arena, and this slot belongs to this call alone.
         // SAFETY: `at` came from a fetch_add that reserved this 32-byte slot, the arena is live until the process
-        // ends, and `Record` is plain data (CONTRACT.md M3: the slot is written once, by its reserver).
-        unsafe { core::ptr::write(ARENA.load(Ordering::Relaxed).add(at) as *mut Record, r) };
+        // ends and was zeroed at boot, so every field write below lands in valid memory
+        // (CONTRACT.md M3: the slot is written once, by its reserver).
+        unsafe {
+            write_slot(
+                ARENA.load(Ordering::Relaxed).add(at) as *mut Record,
+                elapsed(),
+                a,
+                b,
+                RANK.load(Ordering::Relaxed),
+                HOST.load(Ordering::Relaxed),
+                agent_id(),
+                op,
+            )
+        };
     }
 
-    /// Boot the recorder: read the environment, allocate the arena, install the SIGUSR1 handler and
-    /// start recording. Called once per process by the selected backend, at its launch. Without
-    /// `TRAME_DUMP_DIR` the process records nothing: the dump is opt in twice, at compile time and
-    /// at run time.
+    /// Write one record into its slot: the plain fields first, `op` last as one Release store. The
+    /// mirror of `read_slot`: a dump's Acquire load that sees op != 0 sees all 31 other bytes whole,
+    /// and one that sees 0 skips the slot, so no torn record is ever read or written (docs/debug.md,
+    /// Honesty).
+    #[inline(always)]
+    fn write_slot(p: *mut Record, t: u64, a: u64, b: u64, rank: u32, host: u16, agent: u8, op: u8) {
+        // SAFETY: the caller's contract: `p` is an arena slot the call owns, the arena was zeroed at
+        // boot so every byte of the slot is valid before the first write, and no other thread writes
+        // the slot (CONTRACT.md M3: a slot is written once, by its reserver).
+        unsafe {
+            core::ptr::addr_of_mut!((*p).t).write(t);
+            core::ptr::addr_of_mut!((*p).a).write(a);
+            core::ptr::addr_of_mut!((*p).b).write(b);
+            core::ptr::addr_of_mut!((*p).rank).write(rank);
+            core::ptr::addr_of_mut!((*p).host).write(host);
+            core::ptr::addr_of_mut!((*p).agent).write(agent);
+            (*core::ptr::addr_of_mut!((*p).op)).store(op, Ordering::Release);
+        }
+    }
+
+    /// Read one record out of its slot: `op` first as one Acquire load; a zero op (a slot a record
+    /// was still writing) returns None and nothing else of the slot is read.
+    fn read_slot(arena: *const Record, i: usize) -> Option<Record> {
+        // SAFETY: slot `i` is inside the live arena's record slots; the Acquire load of a non-zero op
+        // orders the writer's plain field writes before the plain read below, and a slot is never
+        // rewritten after (CONTRACT.md M3: written once, by its reserver), so no byte is read while
+        // it is being written.
+        unsafe {
+            if (*arena.add(i)).op.load(Ordering::Acquire) == 0 {
+                return None;
+            }
+            Some(core::ptr::read(arena.add(i)))
+        }
+    }
+
+    /// `h{host}-r{rank}{suffix}` in `buf` (64 bytes hold every name the dump writes, and the two
+    /// numbers in decimal are at most 20 digits): the length. The name is built on the stack, not
+    /// with `alloc::format!`, so no allocation happens through the program's allocator (docs/debug.md,
+    /// Recording).
+    pub(super) fn dump_name(buf: &mut [u8; 64], host: u32, rank: u32, suffix: &[u8]) -> usize {
+        buf[0] = b'h';
+        let mut n = put_num(buf, 1, u64::from(host));
+        buf[n] = b'-';
+        buf[n + 1] = b'r';
+        n = put_num(buf, n + 2, u64::from(rank));
+        buf[n..n + suffix.len()].copy_from_slice(suffix);
+        n + suffix.len()
+    }
+
+    /// A decimal number into `buf` at `at`; the offset past it.
+    fn put_num(buf: &mut [u8], mut at: usize, mut v: u64) -> usize {
+        let start = at;
+        loop {
+            buf[at] = b'0' + (v % 10) as u8;
+            at += 1;
+            v /= 10;
+            if v == 0 {
+                break;
+            }
+        }
+        buf[start..at].reverse();
+        at
+    }
+
+    /// Boot the recorder: read the environment, make the dump directory, allocate the arena, install
+    /// the SIGUSR1 handler and start recording. Called once per process by the selected backend, at
+    /// its launch. Without `TRAME_DUMP_DIR` the process records nothing: the dump is opt in twice, at
+    /// compile time and at run time.
     pub(crate) fn boot(rank: u32, host: u32) {
         if LIVE.load(Ordering::Relaxed) {
             return;
@@ -233,7 +337,16 @@ mod imp {
         let Some(dir) = std::env::var_os("TRAME_DUMP_DIR") else {
             return;
         };
-        let bytes = bytes_setting();
+        let dir = PathBuf::from(dir);
+        // The directory is made here, not only by a launcher: a program that opts in may run standalone.
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            std::eprintln!("trame debug: {} not created: {e}", dir.display());
+            return;
+        }
+        // A multiple of 32, at least 4096: LIMIT = bytes - 32 is then a multiple of 32, so the
+        // reserved slot at LIMIT is aligned like the record slots, and every record slot of 32 bytes
+        // fits whole.
+        let bytes = bytes_setting() & !31;
         // The arena is never freed: the process ends with it.
         let Ok(layout) = core::alloc::Layout::from_size_align(bytes, 64) else { return };
         // SAFETY: `layout` has non-zero size (bytes >= 4096). Allocated with `System` directly, so
@@ -242,11 +355,13 @@ mod imp {
         // SAFETY: the layout is the arena itself (a fixed size, an alignment that `Record` satisfies), the pointer
         // is checked for null, and the block is never freed, so it outlives every record written into it.
         // The arena is deliberately outside the domain and outside a worker's share (INTERFACE.md 6; docs/debug.md).
-        let arena = unsafe { std::alloc::System.alloc(layout) };
+        // Zeroed, so a concurrent dump (SIGUSR1) reads an unwritten slot as all zero, op 0, which it
+        // skips: no uninitialized byte is ever read.
+        let arena = unsafe { std::alloc::System.alloc_zeroed(layout) };
         if arena.is_null() {
             return;
         }
-        if DIR.set(PathBuf::from(dir)).is_err() {
+        if DIR.set(dir).is_err() {
             return;
         }
         let _ = T0.set(Instant::now());
@@ -257,10 +372,20 @@ mod imp {
         HOST.store((host & 0xffff) as u16, Ordering::Relaxed);
         LIMIT.store(bytes as u64 - 32, Ordering::Relaxed);
         ARENA.store(arena, Ordering::Relaxed);
-        // SAFETY: the handler is a plain extern "C" function; `signal` comes in with `std`.
-        // SAFETY: `requested` has the signature `signal` takes and lives for the process's life.
-        if unsafe { signal(SIGUSR1, requested as *const () as usize) } == SIG_ERR {
-            // No dump on SIGUSR1 for this process; the triggers at join still work.
+        // SAFETY: `SigAction` is plain data (integers and an array of them), so all-zero bytes are a
+        // valid value: the zeroed mask is sigemptyset (CONTRACT.md M3: plain data, no invariant).
+        let mut act: SigAction = unsafe { core::mem::zeroed() };
+        act.handler = requested as *const () as usize;
+        // No SA_RESTART: a SIGUSR1 that lands while a futex wait or another syscall sleeps
+        // interrupts it with EINTR at once, so the dump is prompt (docs/debug.md).
+        act.flags = 0;
+        // SAFETY: `act` is a valid `struct sigaction` as glibc defines it (the zeroed mask is
+        // sigemptyset, the handler is a plain C function, so no SA_SIGINFO), `old` is not taken, and
+        // this runs once at boot, before any other thread of the process records.
+        // SAFETY: the handler writes only the REQUEST atomic and never allocates (CONTRACT.md M4),
+        // and the arena's slots it may observe are zeroed or whole (CONTRACT.md M3).
+        if unsafe { sigaction(SIGUSR1, &act, core::ptr::null_mut()) } != 0 {
+            std::eprintln!("trame debug: sigaction(SIGUSR1) failed; this process dumps only at join");
         }
         LIVE.store(true, Ordering::Release);
     }
@@ -273,17 +398,123 @@ mod imp {
         from_env.unwrap_or(DEFAULT).clamp(4096, (isize::MAX as usize) - 64)
     }
 
+    /// Set this thread's agent id (docs/debug.md): the call sites that spawn threads name one
+    /// thread at a time — `agent k+1` is always the backend's worker `k`, however the threads' starts
+    /// race — and the main thread keeps 0 without a call.
+    #[allow(dead_code)] // used by single-process backends with deterministic worker thread ids
+    pub(crate) fn set_agent_id(id: u8) {
+        let _ = AGENT.try_with(|c| c.set(id));
+    }
+
     /// Give this spawned thread the next agent id; the main thread keeps 0. Later than the 255th
-    /// thread of a process they share 255 (docs/debug.md).
+    /// thread of a process they share 255 (docs/debug.md). A backend whose threads are all the same
+    /// kind prefers `set_agent_id` with a deterministic id.
+    #[allow(dead_code)] // used by the peer backend's runner, not by every backend
     pub(crate) fn spawn_id() {
         let id = NEXT_AGENT.fetch_add(1, Ordering::Relaxed).min(255);
         let _ = AGENT.try_with(|c| c.set(id as u8));
     }
 
-    /// Write `rank<rank>.dump` in `TRAME_DUMP_DIR`: the header (docs/debug.md), the records the
-    /// arena holds, and, when records were dropped, one DROP record with their count. Full and
-    /// partial dumps overwrite the same file, so the last dump of a process is what stays; the
-    /// recorder keeps recording between dumps.
+    /// One record as the file holds it: fixed 32 bytes, little-endian (docs/debug.md).
+    fn record_bytes(r: &Record) -> [u8; 32] {
+        let mut b = [0u8; 32];
+        b[0..8].copy_from_slice(&r.t.to_le_bytes());
+        b[8..16].copy_from_slice(&r.a.to_le_bytes());
+        b[16..24].copy_from_slice(&r.b.to_le_bytes());
+        b[24..28].copy_from_slice(&r.rank.to_le_bytes());
+        b[28..30].copy_from_slice(&r.host.to_le_bytes());
+        b[30] = r.agent;
+        b[31] = r.op.load(Ordering::Relaxed);
+        b
+    }
+
+    /// One fixed stack buffer written through: `put` appends and flushes to the file when full, so
+    /// writes of any length cost no allocation through the program's allocator (docs/debug.md). A
+    /// dump or a manifest that answers false has written nothing it does not name in a message.
+    struct Stack<'f> {
+        file: &'f mut std::fs::File,
+        buf: [u8; 4096],
+        n: usize,
+    }
+
+    impl Stack<'_> {
+        fn put(&mut self, mut s: &[u8]) -> bool {
+            use std::io::Write as _;
+            while !s.is_empty() {
+                if self.n == self.buf.len() && self.file.write_all(&self.buf).is_err() {
+                    return false;
+                }
+                if self.n == self.buf.len() {
+                    self.n = 0;
+                }
+                let k = s.len().min(self.buf.len() - self.n);
+                self.buf[self.n..self.n + k].copy_from_slice(&s[..k]);
+                self.n += k;
+                s = &s[k..];
+            }
+            true
+        }
+
+        /// A u64 in decimal.
+        fn num(&mut self, v: u64) -> bool {
+            let mut d = [0u8; 20];
+            let mut i = d.len();
+            let mut v = v;
+            loop {
+                i -= 1;
+                d[i] = b'0' + (v % 10) as u8;
+                v /= 10;
+                if v == 0 {
+                    break;
+                }
+            }
+            self.put(&d[i..])
+        }
+
+        /// A JSON string: quoted, with `"`, `\` and the control characters escaped.
+        fn str(&mut self, s: &str) -> bool {
+            if !self.put(b"\"") {
+                return false;
+            }
+            for c in s.chars() {
+                match c {
+                    '"' | '\\' => {
+                        let mut e = [0u8; 4];
+                        if !self.put(b"\\") || !self.put(c.encode_utf8(&mut e).as_bytes()) {
+                            return false;
+                        }
+                    }
+                    c if (c as u32) < 0x20 => {
+                        let hex = b"0123456789abcdef";
+                        let e =
+                            [b'\\', b'u', b'0', b'0', hex[(c as u32 >> 4) as usize], hex[(c as u32 & 0xf) as usize]];
+                        if !self.put(&e) {
+                            return false;
+                        }
+                    }
+                    c => {
+                        let mut e = [0u8; 4];
+                        if !self.put(c.encode_utf8(&mut e).as_bytes()) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            self.put(b"\"")
+        }
+
+        fn finish(&mut self) -> bool {
+            use std::io::Write as _;
+            self.file.write_all(&self.buf[..self.n]).is_ok()
+        }
+    }
+
+    /// Write `h{host}-r{rank}.dump` in `TRAME_DUMP_DIR` (atomically, through a `.tmp` and a rename):
+    /// the header (docs/debug.md), the records the arena holds, and, when records were dropped, one
+    /// DROP record with their count. Written straight from the arena through one fixed stack buffer:
+    /// nothing is allocated through the program's allocator, so a dump works even while the run is
+    /// out of memory or the domain is full. Full and partial dumps overwrite the same file, so the
+    /// last dump of a process is what stays; the recorder keeps recording between dumps.
     pub(crate) fn dump() {
         if !LIVE.load(Ordering::Relaxed) {
             return;
@@ -294,50 +525,109 @@ mod imp {
         };
         let arena = ARENA.load(Ordering::Relaxed) as *const Record;
         let limit = LIMIT.load(Ordering::Relaxed) as usize;
-        let mut count = (NEXT.load(Ordering::Relaxed) as usize / 32).min(limit / 32) as u64;
+        let count = (NEXT.load(Ordering::Relaxed) as usize / 32).min(limit / 32);
         let dropped = DROPPED.load(Ordering::Relaxed);
         if dropped > 0 {
-            let r = Record {
-                t: elapsed(),
-                a: dropped,
-                b: 0,
-                rank: RANK.load(Ordering::Relaxed),
-                host: HOST.load(Ordering::Relaxed),
-                agent: u8::MAX,
-                op: crate::debug::op::DROP,
-            };
-            // SAFETY: the arena's last slot, reserved by `LIMIT` and written by dumps alone.
-            // SAFETY: this is the arena's last slot, reserved by construction for the terminal record.
-            unsafe { core::ptr::write(arena.add(limit / 32) as *mut Record, r) };
-            count += 1;
+            // SAFETY: the arena's last slot, reserved by `LIMIT` and written by dumps alone
+            // (CONTRACT.md M3: written once, by the dumps, under the WRITE lock).
+            let last = unsafe { arena.add(limit / 32) as *mut Record };
+            write_slot(
+                last,
+                elapsed(),
+                dropped,
+                0,
+                RANK.load(Ordering::Relaxed),
+                HOST.load(Ordering::Relaxed),
+                u8::MAX,
+                crate::debug::op::DROP,
+            );
         }
-        let mut out = Vec::with_capacity(52 + 32 * count as usize);
-        out.extend_from_slice(b"TRAMEDMP");
-        out.extend_from_slice(&1u32.to_le_bytes());
-        out.extend_from_slice(&HOST.load(Ordering::Relaxed).to_le_bytes());
-        out.extend_from_slice(&(RANK.load(Ordering::Relaxed) as u16).to_le_bytes());
-        out.extend_from_slice(&T0_WALL.load(Ordering::Relaxed).to_le_bytes());
-        out.extend_from_slice(&(limit as u64 + 32).to_le_bytes());
-        out.extend_from_slice(&32u32.to_le_bytes());
-        out.extend_from_slice(&count.to_le_bytes());
-        out.extend_from_slice(&T0_WALL.load(Ordering::Relaxed).to_le_bytes());
-        for i in 0..count as usize {
-            // SAFETY: slot `i` is inside the arena. A record another thread is writing now may be
-            // caught mid-write (docs/debug.md, honesty).
-            // SAFETY: every slot below the count was written by `rec` and never modified after.
-            let r = unsafe { core::ptr::read(arena.add(i)) };
-            out.extend_from_slice(&r.t.to_le_bytes());
-            out.extend_from_slice(&r.a.to_le_bytes());
-            out.extend_from_slice(&r.b.to_le_bytes());
-            out.extend_from_slice(&r.rank.to_le_bytes());
-            out.extend_from_slice(&r.host.to_le_bytes());
-            out.extend_from_slice(&r.agent.to_le_bytes());
-            out.extend_from_slice(&r.op.to_le_bytes());
+        // A slot another thread is writing now is caught with op 0 and skipped, and only `valid`
+        // slots below `count` are written, so the header's count is what the file holds
+        // (docs/debug.md, honesty). A slot that becomes written between the count and the write is
+        // left to the next dump.
+        let mut valid = usize::from(dropped > 0);
+        for i in 0..count {
+            if read_slot(arena, i).is_some() {
+                valid += 1;
+            }
         }
-        let path = dir.join(alloc::format!("rank{}.dump", RANK.load(Ordering::Relaxed)));
-        if let Err(e) = std::fs::write(&path, &out) {
-            std::eprintln!("trame debug: {} not written: {e}", path.display());
+        let rank = RANK.load(Ordering::Relaxed);
+        let host = HOST.load(Ordering::Relaxed);
+        // The file names are formatted into fixed stack buffers (docs/debug.md, Recording): no
+        // allocation through the program's allocator, so a dump works even while the run is out of
+        // memory or the domain is full.
+        let mut name = [0u8; 64];
+        let n = dump_name(&mut name, u32::from(host), rank, b".dump");
+        let path = dir.join(OsStr::from_bytes(&name[..n]));
+        let n = dump_name(&mut name, u32::from(host), rank, b".dump.tmp");
+        let tmp = dir.join(OsStr::from_bytes(&name[..n]));
+        let written = (|| -> std::io::Result<()> {
+            let mut file = std::fs::File::create(&tmp)?;
+            let mut s = Stack { file: &mut file, buf: [0u8; 4096], n: 0 };
+            let mut head = [0u8; 52];
+            head[0..8].copy_from_slice(b"TRAMEDMP");
+            head[8..12].copy_from_slice(&1u32.to_le_bytes());
+            head[12..14].copy_from_slice(&host.to_le_bytes());
+            head[14..16].copy_from_slice(&(rank as u16).to_le_bytes());
+            head[16..24].copy_from_slice(&T0_WALL.load(Ordering::Relaxed).to_le_bytes());
+            head[24..32].copy_from_slice(&(limit as u64 + 32).to_le_bytes());
+            head[32..36].copy_from_slice(&32u32.to_le_bytes());
+            head[36..44].copy_from_slice(&(valid as u64).to_le_bytes());
+            head[44..52].copy_from_slice(&T0_WALL.load(Ordering::Relaxed).to_le_bytes());
+            if !s.put(&head) {
+                return Err(std::io::Error::other("trame debug: the header did not fit"));
+            }
+            let mut left = valid - usize::from(dropped > 0);
+            for i in 0..count {
+                if left == 0 {
+                    break;
+                }
+                // A slot caught mid-write reads op 0 here too and is skipped (read_slot reads
+                // nothing else of it).
+                let Some(r) = read_slot(arena, i) else { continue };
+                if !s.put(&record_bytes(&r)) {
+                    return Err(std::io::Error::other("trame debug: a record did not fit"));
+                }
+                left -= 1;
+            }
+            if dropped > 0 {
+                // The DROP record: the arena's reserved last slot, written by the dumps alone, and
+                // written above in this same dump when records were dropped.
+                if let Some(r) = read_slot(arena, limit / 32) {
+                    if !s.put(&record_bytes(&r)) {
+                        return Err(std::io::Error::other("trame debug: the DROP record did not fit"));
+                    }
+                }
+            }
+            if !s.finish() {
+                return Err(std::io::Error::other("trame debug: the tail did not fit"));
+            }
+            Ok(())
+        })();
+        match written {
+            Ok(()) => {
+                if let Err(e) = std::fs::rename(&tmp, &path) {
+                    std::eprintln!("trame debug: {} not renamed: {e}", path.display());
+                }
+            }
+            Err(e) => {
+                std::eprintln!("trame debug: {} not written: {e}", path.display());
+                let _ = std::fs::remove_file(&tmp);
+            }
         }
+    }
+
+    /// `manifest-h{host}.json` in `buf`, or with the `.tmp` suffix; the length.
+    pub(super) fn manifest_name(buf: &mut [u8; 64], host: u32, suffix: &[u8]) -> usize {
+        const PRE: &[u8] = b"manifest-h";
+        const EXT: &[u8] = b".json";
+        buf[..PRE.len()].copy_from_slice(PRE);
+        let n = put_num(buf, PRE.len(), u64::from(host));
+        buf[n..n + EXT.len()].copy_from_slice(EXT);
+        let n = n + EXT.len();
+        buf[n..n + suffix.len()].copy_from_slice(suffix);
+        n + suffix.len()
     }
 
     /// The agents' cheap poll (docs/debug.md): the SIGUSR1 handler only sets its flag, and an agent
@@ -378,36 +668,97 @@ mod imp {
         }
     }
 
-    /// `.room::<M>()` on a wait: the step waits for room on a route of type `M` (status.rs).
+    /// A step's wait (worker.rs `agent`, after its STEP_END): `frame` says the step waits for a
+    /// frame, `rooms` is the mask of routes it waits on. `a` names the kind: 0 wait(∅), 1 frame,
+    /// 2 room, 3 frame and room; `b` is the room mask. The step idles right after this record, so
+    /// WAIT -> WAKE (or WAIT -> STEP_START) is the wait itself.
     #[inline(always)]
-    pub(crate) fn wait_room<M: Message>() {
+    pub(crate) fn waited(frame: bool, rooms: u64) {
         if !live() {
             return;
         }
-        record(crate::debug::op::WAIT, 1, crate::io::tag::<M>());
+        let a = u64::from(frame) | u64::from(rooms != 0) << 1;
+        record(crate::debug::op::WAIT, a, rooms);
     }
 
-    /// `.frame()` on a wait: the step waits for a frame (status.rs).
+    /// A leader's send to a worker (run.rs `send`): the tag of the payload type `M`, the worker's
+    /// index with bit 32 set when the send answered `Full`.
     #[inline(always)]
-    pub(crate) fn wait_frame() {
+    pub(crate) fn leader_sent<M: Message>(to: crate::vocab::WorkerId, answer: &Result<(), crate::io::Full>) {
         if !live() {
             return;
         }
-        record(crate::debug::op::WAIT, 2, 0);
+        let full = u64::from(answer.is_err()) << 32;
+        record(crate::debug::op::LEADER_SEND, crate::io::tag::<M>(), u64::from(to.0) | full);
     }
 
-    /// A step's wait with no room and no frame: the wait(∅) the builders did not record (worker.rs
-    /// `ended`; `status.rs` records the ones with a condition where they are built). `waiting` says
-    /// the step actually ended in a wait: a progress or a done has an empty condition set too.
+    /// A leader's take of a message of type `M` (run.rs `recv`): the tag of the payload type, and
+    /// whether a frame was there.
     #[inline(always)]
-    pub(crate) fn waited(waiting: bool, frame: bool, rooms: u64) {
-        if !live() || !waiting || frame || rooms != 0 {
+    pub(crate) fn leader_got<M: Message>(hit: bool) {
+        if !live() {
             return;
         }
-        record(crate::debug::op::WAIT, 0, 0);
+        record(crate::debug::op::LEADER_RECV, crate::io::tag::<M>(), u64::from(hit));
     }
 
-    /// A leader's edit of a worker (a=1, its index) or of the pool (a=2) (run.rs `edit`).
+    /// A launch that was refused (topology.rs `launch`), with the refusal's kind in `a` (1..=11, in
+    /// `Refused`'s order) and the worker it names, when it names one, in `b`.
+    pub(crate) fn refused(r: &Refused) {
+        if !live() {
+            return;
+        }
+        let (code, detail) = match r {
+            Refused::UnknownWorker(w) => (1, u64::from(w.0)),
+            Refused::Duplicate { .. } => (2, 0),
+            Refused::ZeroCapacity { .. } => (3, 0),
+            Refused::TwoOwners { worker, .. } => (4, u64::from(worker.0)),
+            Refused::PoolType { worker, .. } => (5, u64::from(worker.0)),
+            Refused::Alloc => (6, 0),
+            Refused::Share { worker, .. } => (7, u64::from(worker.0)),
+            Refused::PoolUnset => (8, 0),
+            Refused::Unset { worker } => (9, u64::from(worker.0)),
+            Refused::CpuFeature { .. } => (10, 0),
+            Refused::Backend { .. } => (11, 0),
+        };
+        record(crate::debug::op::REFUSED, code, detail);
+    }
+
+    /// A worker panicked and the run aborted (a backend's abort path): `worker` is the worker's
+    /// index when the aborting side knows it.
+    #[inline(always)]
+    pub(crate) fn panicked(worker: Option<usize>) {
+        if !live() {
+            return;
+        }
+        record(crate::debug::op::PANIC, worker.map_or(u64::MAX, |w| w as u64), 0);
+    }
+
+    /// A run was deadlocked and was ended for it (INTERFACE.md 5, Deadlock): `worker` is the
+    /// worker's index when the side that declared it knows one, `mask` the steps it waited on.
+    #[inline(always)]
+    pub(crate) fn deadlocked(worker: Option<usize>, mask: u64) {
+        if !live() {
+            return;
+        }
+        record(crate::debug::op::DEADLOCK, worker.map_or(u64::MAX, |w| w as u64), mask);
+    }
+
+    /// A leader edit began holding its target's fields (run.rs `edit`, before the backend's
+    /// `leader_edit`): EDIT_HOLD -> EDIT is the time the hold took to get.
+    #[inline(always)]
+    pub(crate) fn edit_hold(target: &Target) {
+        if !live() {
+            return;
+        }
+        match target {
+            Target::Worker(w) => record(crate::debug::op::EDIT_HOLD, 1, *w as u64),
+            Target::Pool => record(crate::debug::op::EDIT_HOLD, 2, 0),
+        }
+    }
+
+    /// A leader's edit of a worker (a=1, its index) or of the pool (a=2) (run.rs `edit`), written
+    /// after the edit's function and still holding the fields.
     pub(crate) fn edit(target: &Target) {
         if !live() {
             return;
@@ -417,6 +768,156 @@ mod imp {
             Target::Pool => record(crate::debug::op::EDIT, 2, 0),
         }
     }
+
+    /// An edit whose function did not run, the worker already having a result (a=3, its index):
+    /// it closes the EDIT_HOLD, and asserts nothing about the steps then running.
+    pub(crate) fn edit_skipped(target: &Target) {
+        if !live() {
+            return;
+        }
+        match target {
+            Target::Worker(w) => record(crate::debug::op::EDIT, 3, *w as u64),
+            Target::Pool => record(crate::debug::op::EDIT, 3, u64::MAX),
+        }
+    }
+
+    /// Write `manifest-h{host}.json` in `TRAME_DUMP_DIR` (atomically, through a `.tmp` and a
+    /// rename): the host's view of the plan, as symbol and topology data a dump's reader joins with
+    /// the records (docs/debug.md). The host's leader writes it at launch, before any worker starts.
+    /// Straight through one `Stack`: no allocation through the program's allocator.
+    pub(crate) fn write_manifest(host: u32, hosts: u32, plan: &crate::launch::Plan) {
+        if !live() {
+            return;
+        }
+        let Some(dir) = DIR.get() else {
+            return;
+        };
+        // Stack-built names, like the dump file's (docs/debug.md, Recording).
+        let mut name = [0u8; 64];
+        let n = manifest_name(&mut name, host, b"");
+        let path = dir.join(OsStr::from_bytes(&name[..n]));
+        let n = manifest_name(&mut name, host, b".tmp");
+        let tmp = dir.join(OsStr::from_bytes(&name[..n]));
+        let Ok(mut file) = std::fs::File::create(&tmp) else {
+            std::eprintln!("trame debug: {} not written", path.display());
+            return;
+        };
+        let mut s = Stack { file: &mut file, buf: [0u8; 4096], n: 0 };
+        let ok = manifest(&mut s, host, hosts, plan) && s.finish();
+        drop(s);
+        if ok {
+            if let Err(e) = std::fs::rename(&tmp, &path) {
+                std::eprintln!("trame debug: {} not renamed: {e}", path.display());
+            }
+        } else {
+            std::eprintln!("trame debug: {} not written", path.display());
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+
+    /// The manifest's body: the plan's workers (their state types, steps and stop) and routes (their
+    /// ends, tags and kinds), as one JSON object (docs/debug.md). A worker end of this host is
+    /// `w{k}`; a worker end of host `h` is `h{h}:w{k}`; the leader is `Leader`. `from_out_idx` and
+    /// `to_in_idx` are a route's index among the named end's outgoing (incoming) routes in plan
+    /// order, for the host's own workers, and `null` for every other end.
+    fn manifest(s: &mut Stack, host: u32, hosts: u32, plan: &crate::launch::Plan) -> bool {
+        // A worker end of this host: the plan names the host's own workers HERE, and an end may also
+        // name this host by its number (a plan of another host, or a mixed one).
+        let local = |e: End| matches!(e, End::Worker(w) if w.1 == crate::vocab::HERE || w.1 == host);
+        let end = |s: &mut Stack, e: End| match e {
+            End::Leader => s.put(b"\"Leader\""),
+            End::Worker(w) if w.1 == crate::vocab::HERE || w.1 == host => {
+                s.put(b"\"w") && s.num(u64::from(w.0)) && s.put(b"\"")
+            }
+            End::Worker(w) => {
+                s.put(b"\"h") && s.num(u64::from(w.1)) && s.put(b":w") && s.num(u64::from(w.0)) && s.put(b"\"")
+            }
+        };
+        let out_index = |s: &mut Stack, e: End, i: usize| {
+            if local(e) {
+                s.num(plan.routes[..i].iter().filter(|q| q.from == e).count() as u64)
+            } else {
+                s.put(b"null")
+            }
+        };
+        let in_index = |s: &mut Stack, e: End, i: usize| {
+            if local(e) { s.num(plan.routes[..i].iter().filter(|q| q.to == e).count() as u64) } else { s.put(b"null") }
+        };
+        s.put(b"{\"version\":1,\"host\":")
+            && s.num(u64::from(host))
+            && s.put(b",\"hosts\":")
+            && s.num(u64::from(hosts))
+            && s.put(b",\"pool\":")
+            && s.str(plan.pool_name)
+            && s.put(b",\"workers\":[")
+            && plan.workers.iter().enumerate().all(|(k, w)| {
+                (k == 0 || s.put(b","))
+                    && s.put(b"{\"id\":")
+                    && s.num(k as u64)
+                    && s.put(b",\"state\":")
+                    && s.str(w.state_name())
+                    && s.put(b",\"steps\":[")
+                    && w.steps().iter().enumerate().all(|(i, st)| (i == 0 || s.put(b",")) && s.str(st.name))
+                    && s.put(b"],\"step_info\":[")
+                    && w.steps().iter().enumerate().all(|(i, st)| {
+                        (i == 0 || s.put(b","))
+                            && s.put(b"{\"name\":")
+                            && s.str(st.name)
+                            && s.put(b",\"reads\":")
+                            && s.num(st.reads)
+                            && s.put(b",\"writes\":")
+                            && s.num(st.writes)
+                            && s.put(b"}")
+                    })
+                    && s.put(b"],\"has_stop\":")
+                    && s.put(if w.has_stop() { b"true" } else { b"false" })
+                    && s.put(b"}")
+            })
+            && s.put(b"],\"routes\":[")
+            && plan.routes.iter().enumerate().all(|(i, r)| {
+                (i == 0 || s.put(b","))
+                    && s.put(b"{\"id\":")
+                    && s.num(i as u64)
+                    && s.put(b",\"from\":")
+                    && end(s, r.from)
+                    && s.put(b",\"to\":")
+                    && end(s, r.to)
+                    && s.put(b",\"tag\":")
+                    && s.num(r.payload_tag)
+                    && s.put(b",\"type\":")
+                    && s.str(r.name)
+                    && s.put(b",\"size\":")
+                    && s.num(r.size as u64)
+                    && s.put(b",\"cap\":")
+                    && s.num(r.cap as u64)
+                    && s.put(b",\"lossy\":")
+                    && s.put(if r.lossy { b"true" } else { b"false" })
+                    && s.put(b",\"from_out_idx\":")
+                    && out_index(s, r.from, i)
+                    && s.put(b",\"to_in_idx\":")
+                    && in_index(s, r.to, i)
+                    && s.put(b"}")
+            })
+            && s.put(b"]}")
+    }
 }
 
 pub(crate) use imp::*;
+
+#[cfg(all(test, debug_dump))]
+mod tests {
+    use super::imp::{dump_name, manifest_name};
+
+    #[test]
+    fn stack_filenames_contain_no_nul_bytes() {
+        let mut buf = [0u8; 64];
+        let n = dump_name(&mut buf, 0, 0, b".dump");
+        assert_eq!(&buf[..n], b"h0-r0.dump");
+        let n = dump_name(&mut buf, 12, 345, b".dump.tmp");
+        assert_eq!(&buf[..n], b"h12-r345.dump.tmp");
+        let n = manifest_name(&mut buf, 0, b"");
+        assert_eq!(&buf[..n], b"manifest-h0.json");
+        let n = manifest_name(&mut buf, 7, b".tmp");
+        assert_eq!(&buf[..n], b"manifest-h7.json.tmp");
+    }
+}
