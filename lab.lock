@@ -841,6 +841,368 @@
         "sha256": "sha256-WJEPZqn3zkmltpEKo04HiF9PFW/Utfmga/I+ySanSoQ="
       }
     ],
+    "latency-mpi-s2": [
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "129cd16c8ac89c34d8e6db373be75ca7d0e05624a2d6fbc208970930e88d75c0",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 1024,
+            "timeout": 300
+          },
+          "replicate": 1,
+          "run": "latency-mpi-s2-129cd16c8ac8-r1",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-129cd16c8ac8-r1",
+        "path": "/nix/store/70lad4m68gw60l388czgvc7dsvcvg41f-latency-mpi-s2-129cd16c8ac8-r1",
+        "sha256": "sha256-B0NdVyGjIQMy5cxPPyRETiDNjcAZ2gdAyP6AS9h/ezg="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "129cd16c8ac89c34d8e6db373be75ca7d0e05624a2d6fbc208970930e88d75c0",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 1024,
+            "timeout": 300
+          },
+          "replicate": 2,
+          "run": "latency-mpi-s2-129cd16c8ac8-r2",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-129cd16c8ac8-r2",
+        "path": "/nix/store/lpdi391f3kxv7pviwklzfwvzyfnbfa0g-latency-mpi-s2-129cd16c8ac8-r2",
+        "sha256": "sha256-mR/a6nQlnUv6CPjSdtNOCWBb57ZRg5YTbysPYUZ6q4E="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "129cd16c8ac89c34d8e6db373be75ca7d0e05624a2d6fbc208970930e88d75c0",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 1024,
+            "timeout": 300
+          },
+          "replicate": 3,
+          "run": "latency-mpi-s2-129cd16c8ac8-r3",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-129cd16c8ac8-r3",
+        "path": "/nix/store/jj047apd5dca9qqva3qq3gn9dk5pwgyg-latency-mpi-s2-129cd16c8ac8-r3",
+        "sha256": "sha256-UVKwg/0fkYfEq656KDXX8CRBCH4o9qKPVnoJhfShJas="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "129cd16c8ac89c34d8e6db373be75ca7d0e05624a2d6fbc208970930e88d75c0",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 1024,
+            "timeout": 300
+          },
+          "replicate": 4,
+          "run": "latency-mpi-s2-129cd16c8ac8-r4",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-129cd16c8ac8-r4",
+        "path": "/nix/store/kmrlid7rz538q7bxnlcm80jlbxwivanx-latency-mpi-s2-129cd16c8ac8-r4",
+        "sha256": "sha256-mY82qmkiRUfmbfkYkhBeS4F6oNyqFnACqvpqlWQYsq4="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "129cd16c8ac89c34d8e6db373be75ca7d0e05624a2d6fbc208970930e88d75c0",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 1024,
+            "timeout": 300
+          },
+          "replicate": 5,
+          "run": "latency-mpi-s2-129cd16c8ac8-r5",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-129cd16c8ac8-r5",
+        "path": "/nix/store/zi9mbg7mx894qy50rvwvs9iyz2yzwilx-latency-mpi-s2-129cd16c8ac8-r5",
+        "sha256": "sha256-+iHSgfisW5kmoqcBUVv3PxWJVedQXGydvfelViq4K8k="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "71953766ac3c9f2fa9e48c6ba2624e7a6fa0783017b0c7c7cd961e319873c46e",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 65536,
+            "timeout": 300
+          },
+          "replicate": 1,
+          "run": "latency-mpi-s2-71953766ac3c-r1",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-71953766ac3c-r1",
+        "path": "/nix/store/5z7wkb4v8psxgyqsslza6say64vd4xmp-latency-mpi-s2-71953766ac3c-r1",
+        "sha256": "sha256-W35oP2iGGNTioG3IlFsUYdgomB7OjIzRh5w7kY9VnM8="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "71953766ac3c9f2fa9e48c6ba2624e7a6fa0783017b0c7c7cd961e319873c46e",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 65536,
+            "timeout": 300
+          },
+          "replicate": 2,
+          "run": "latency-mpi-s2-71953766ac3c-r2",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-71953766ac3c-r2",
+        "path": "/nix/store/kycfj5hw6vh1hfp7svaams9qgcf4zys7-latency-mpi-s2-71953766ac3c-r2",
+        "sha256": "sha256-1amD2PT8sw/j1wIBsu1ss8ORmoEu68MrDT3oGcnL8iU="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "71953766ac3c9f2fa9e48c6ba2624e7a6fa0783017b0c7c7cd961e319873c46e",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 65536,
+            "timeout": 300
+          },
+          "replicate": 3,
+          "run": "latency-mpi-s2-71953766ac3c-r3",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-71953766ac3c-r3",
+        "path": "/nix/store/c27v1q10x29w5af0ss2047i6lf2hfvja-latency-mpi-s2-71953766ac3c-r3",
+        "sha256": "sha256-bBB+2yuG0tU2NDu1z3LtZ826Jn7XS8LVIaCDjD/0LwI="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "71953766ac3c9f2fa9e48c6ba2624e7a6fa0783017b0c7c7cd961e319873c46e",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 65536,
+            "timeout": 300
+          },
+          "replicate": 4,
+          "run": "latency-mpi-s2-71953766ac3c-r4",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-71953766ac3c-r4",
+        "path": "/nix/store/921014qfn6m5y2blxd8mmv7f83i8cqxr-latency-mpi-s2-71953766ac3c-r4",
+        "sha256": "sha256-Fh/Z/1rGBXzqGwe1sjKs8GW/Uf2S5xaiCa6BJebGpaA="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "71953766ac3c9f2fa9e48c6ba2624e7a6fa0783017b0c7c7cd961e319873c46e",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 65536,
+            "timeout": 300
+          },
+          "replicate": 5,
+          "run": "latency-mpi-s2-71953766ac3c-r5",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-71953766ac3c-r5",
+        "path": "/nix/store/f01y16pmp7hv443nphfkjy4kmr8pbhrj-latency-mpi-s2-71953766ac3c-r5",
+        "sha256": "sha256-EjYZphaXDbm2Bz7OGMqMYkKslJn2SFTRBoM++JANBu8="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "94151bb2a6d8ae120d5d326803d7b4d0e0a253849a5c6be4123fd9a9c3d937b8",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 16,
+            "timeout": 300
+          },
+          "replicate": 1,
+          "run": "latency-mpi-s2-94151bb2a6d8-r1",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-94151bb2a6d8-r1",
+        "path": "/nix/store/clgqpasjab0vqin7gp0hf1gw8i54crg6-latency-mpi-s2-94151bb2a6d8-r1",
+        "sha256": "sha256-RgeS/ZNxjuD7Yhuz0FrtltsevsR4nT4JFfxFp9E7nNM="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "94151bb2a6d8ae120d5d326803d7b4d0e0a253849a5c6be4123fd9a9c3d937b8",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 16,
+            "timeout": 300
+          },
+          "replicate": 2,
+          "run": "latency-mpi-s2-94151bb2a6d8-r2",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-94151bb2a6d8-r2",
+        "path": "/nix/store/1aqzqn8n5prnwz82c4xirvvm8i35xczn-latency-mpi-s2-94151bb2a6d8-r2",
+        "sha256": "sha256-pfJkyAXypAj5kpz/jxrzKxt45MnGVrSuRUf/jJljQ4w="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "94151bb2a6d8ae120d5d326803d7b4d0e0a253849a5c6be4123fd9a9c3d937b8",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 16,
+            "timeout": 300
+          },
+          "replicate": 3,
+          "run": "latency-mpi-s2-94151bb2a6d8-r3",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-94151bb2a6d8-r3",
+        "path": "/nix/store/a59bqkm7as11q1i3r63qp0ayifi9jqrc-latency-mpi-s2-94151bb2a6d8-r3",
+        "sha256": "sha256-feO1uJcasy9jMKw0Kf6niQiIkABPIs8IFhNDFxEWC2U="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "94151bb2a6d8ae120d5d326803d7b4d0e0a253849a5c6be4123fd9a9c3d937b8",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 16,
+            "timeout": 300
+          },
+          "replicate": 4,
+          "run": "latency-mpi-s2-94151bb2a6d8-r4",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-94151bb2a6d8-r4",
+        "path": "/nix/store/9vj41svjz4yggazc781g3wsllwv3vkq4-latency-mpi-s2-94151bb2a6d8-r4",
+        "sha256": "sha256-vOqG43+d+wFfEJvx/AfqH94vBMMm0XFqFnzSy9xx+Go="
+      },
+      {
+        "facts": {
+          "closure": "/nix/store/lm8h4r1x475ycgbrw0720v0ss5jkzd2x-experiment-latency-mpi-s2",
+          "format": "2.0",
+          "input_id": "94151bb2a6d8ae120d5d326803d7b4d0e0a253849a5c6be4123fd9a9c3d937b8",
+          "params": {
+            "backend": "mpi",
+            "bench": "ping",
+            "cap": 1,
+            "deployment": "grvingt",
+            "gap_ns": 0,
+            "samples": 6636,
+            "size": 16,
+            "timeout": 300
+          },
+          "replicate": 5,
+          "run": "latency-mpi-s2-94151bb2a6d8-r5",
+          "seed": null,
+          "state": "ok"
+        },
+        "name": "latency-mpi-s2-94151bb2a6d8-r5",
+        "path": "/nix/store/jb7inyzamj6pj0z441lgrmja1i7rfi45-latency-mpi-s2-94151bb2a6d8-r5",
+        "sha256": "sha256-C/ELlrvxLJZJBqQHPiiRYcAbXiuFu9mr6qVMJg8LTo0="
+      }
+    ],
     "latency-seq-s1": [
       {
         "facts": {
