@@ -288,7 +288,8 @@ impl Backend for Selected {
 }
 
 /// The launcher's probe is one rank that stands for a host, so it has no peers: a program that exchanges messages
-/// before its launch is given its workers (`launch --workers`), and the launcher does not probe it.
+/// before its launch must be given its workers (`launch --workers`); the probe's run of it panics here, and the
+/// launcher refuses the launch (placement.py) instead of guessing its rank count.
 fn no_probe(what: &str) {
     assert!(
         std::env::var("TRAME_PROBE").as_deref() != Ok("ranks"),

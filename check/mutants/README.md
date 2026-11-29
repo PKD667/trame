@@ -44,9 +44,11 @@ Two records and one quick loop. Which record a backend has depends on whether it
   non-zero when a `killed` mutant survives or an `equivalent` mutant is killed. Its table is not locked, and
   it does not seal the tree it ran.
 
-Both records judge a program the same way, the rule of `check/programs/run.sh`: a program with `<name>.panics`
-must exit non-zero with that line on stderr (`lab/lib/judge.py`, which `lab/programs/run.py` and `lab/mutants/run.py` import).
-Without that rule every `abort` program would count as a kill on the unpatched build.
+Both records judge a program the same way, the one judge of a run `lab/lib/r1.py` (CONTRACT.md R1), which
+`check/programs/run.sh`, `nix/validate.nix` and the backends' `validate-mutants.nix` also call (`lab/lib/judge.py`
+adapts it to the lab's runs): a program with `<name>.panics`
+must exit non-zero with that line on the stderr of some host; any other must exit 0; stdout is compared against
+`<name>.expected` when it exists. Without that rule every `abort` program would count as a kill on the unpatched build.
 
 A mutant with a `<id>.skip` file instead of a patch cannot be written as one (its body gives the reason).
 The file has the same `# violates:` and `# expect:` headers, so the lab experiment records it as `skipped`.

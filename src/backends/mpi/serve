@@ -3,7 +3,8 @@
 (NIX_DEPLOY_HOSTFILE, through nixsci.lab.mpi) or this machine alone, and stay in the foreground (src/backends/README.md,
 Serve). Unlike `launch`, nothing is collected: the command is replaced by mpirun, which ends with the program.
 
-`--split S` runs S hosts per machine, as `launch` does (default 1: one host per machine).
+`--split S` runs S hosts per machine, as `launch` does (default 1: one host per machine). Exit status: 2 on a
+usage error, 3 when the program launches no topology (src/backends/README.md, Launch).
 
 Hosts, workers and ranks are placed as `launch` does (placement.py): each host gets the workers it declares, and
 `trame::workers(h)` answers from --workers, TRAME_WORKERS, the hostfile or the machine's cores. The debug dump
@@ -46,7 +47,9 @@ def main(argv: list[str]) -> None:
     try:
         pl = place(program, split, workers, "none")
     except NoTopology:
-        usage("the program launched no topology")
+        # The launch interface's exit 3 (src/backends/README.md, Launch), as `launch` reports it: the size probe's
+        # run ended without launching a topology.
+        sys.exit(print("serve: the program launched no topology", file=sys.stderr) or 3)
     except Usage as e:
         usage(str(e))
     os.environ.update(pl.env)
