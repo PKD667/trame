@@ -1,0 +1,16 @@
+# violates: Counts (cross/mod.rs): the scan never advances, so a lane with more than OBSERVE_BUDGET
+#   slots has slots 64.. unobserved forever, and the got count of every arrival past slot 63 never
+#   moves; the detector's in flight is then overestimated and errs safe (fewer Stuck verdicts).
+#   Delivery is by head slot and does not wait for the scan, so no run's output changes: no program
+#   of check/programs kills this one; the Counts are checked by verify.py's suspects, not the diff.
+# expect: survives the matrix (output same on every program).
+--- a/backends/mpi/transport/cross/receiver.rs
++++ b/backends/mpi/transport/cross/receiver.rs
+@@ -129,7 +129,7 @@
+                 any = true;
+             }
+         }
+-        self.scan = (self.scan + take) % n;
++        self.scan = 0;
+         any
+     }

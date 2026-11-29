@@ -36,7 +36,8 @@ The condition is not met by every path today, and nothing measures how much it c
 - `Transport::poll_lanes` and `has_lanes` (`mod.rs`) walk `lanes`, which holds one slot per route of the host
   (`cross/mod.rs`, `lanes`), not one per lane of this endpoint. A worker with a lane polls it in `idle`
   (`roles/worker.rs`), so each poll costs O(R of the host), not O(d).
-- `Lane::poll` itself tests only the requests of its own lane: O(cap).
+- `Lane::poll` itself tests only the requests of its own lane: O(min(cap, 64)) per call (`In::observe`'s
+  window, receiver.rs `OBSERVE_BUDGET`), O(cap) amortized over the ceil(cap / 64) calls of a full pass.
 - The earlier text of this file described a relay thread's scans (`relay_routes.rs`, `relay_control.rs`) and the
   cost of its `in` core and its single sender. The tree has no relay, so none of that holds, and the claim built
   on it (Locality, below) has no subject until it is restated for lane polling.

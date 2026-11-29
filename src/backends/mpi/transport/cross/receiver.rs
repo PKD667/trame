@@ -32,7 +32,16 @@ pub(crate) struct In {
     /// Credits sent (from when they fall due), frames arrived (`Counts`).
     sent: Count,
     got: Count,
+    /// Where the next `observe` starts its scan (rotating, see `OBSERVE_BUDGET`).
+    scan: usize,
 }
+
+/// The slots one `observe` tests: a poll holds the transport lock (roles/worker.rs), and a poll must
+/// not hold it for a whole scan of `cap` requests when the capacity is large. Each call tests a
+/// window of `OBSERVE_BUDGET` slots from `scan` and leaves `scan` where it stopped, so every slot is
+/// tested once per `cap / OBSERVE_BUDGET` calls and an arrival is seen at most that much later. The
+/// delivery of a frame does not wait for this: `take` tests its own slot (`head`).
+const OBSERVE_BUDGET: usize = 64;
 
 impl In {
     /// The end of route `r` that receives, with the receive of every slot posted.
@@ -57,6 +66,7 @@ impl In {
             due: false,
             sent,
             got,
+            scan: 0,
         };
         for s in 0..cap {
             i.post(s);
@@ -105,17 +115,31 @@ impl In {
         (now, now)
     }
 
-    /// Observe every frame that has arrived, at any slot (`Counts`). Answers whether one did.
+    /// Observe the frames that have arrived, at any slot (`Counts`), a window of them per call (see
+    /// `OBSERVE_BUDGET`). Answers whether one did.
     pub(super) fn observe(&mut self) -> bool {
+        let n = self.reqs.len();
+        let take = OBSERVE_BUDGET.min(n);
         let mut any = false;
-        for s in 0..self.reqs.len() {
+        for k in 0..take {
+            let s = (self.scan + k) % n;
             if !self.arrived[s] && test(&mut self.reqs[s]) {
                 self.arrived[s] = true;
                 self.got.add();
                 any = true;
             }
         }
+        self.scan = (self.scan + take) % n;
         any
+    }
+
+    /// Every slot, one window per `observe` call: ceil(cap / OBSERVE_BUDGET) calls. Quiesce runs it
+    /// once after its barrier (cross/mod.rs), so the counts are complete before finalize.
+    pub(super) fn observe_all(&mut self) {
+        let n = self.reqs.len();
+        for _ in 0..n.div_ceil(OBSERVE_BUDGET) {
+            self.observe();
+        }
     }
 
     /// Take frame C into `out` if it has arrived: its buffer gets the receive of frame C + cap, and a

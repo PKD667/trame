@@ -1,0 +1,8 @@
+host 0 worker 0 from 3 count 512 sum 526848
+host 0 worker 1 from 2 count 512 sum 396032
+outcomes: [Returned, Returned]
+end <10s
+host 1 worker 0 from 1 count 512 sum 265216
+host 1 worker 1 from 0 count 512 sum 134400
+outcomes: [Returned, Returned]
+end <10s

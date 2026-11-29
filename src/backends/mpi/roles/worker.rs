@@ -35,11 +35,30 @@ use crate::backends::mpi::setup::state::local;
 use crate::backends::mpi::types::{Answer, Received};
 use crate::backends::mpi::{RouteId, Transport};
 
-/// The rank's transport lock (see the module comment).
+/// The rank's transport lock (see the module comment). A step takes it through `xport_wait`, so the
+/// rank's `XPORT_WAITERS` count says when a step waits; only `idle`'s poll takes it uncounted, and
+/// then only with `try_lock` (never blocking a step). `idle`'s entry lock — the `has_lanes` check
+/// before the poll loop, or the no-lanes futex sleep — is counted like a step's: while `idle`
+/// blocks on the entry it is a waiter, so it barges no step's wait (and in the no-lanes case there
+/// is no poll to barge).
 static XPORT: Mutex<()> = Mutex::new(());
 
 fn xport() -> MutexGuard<'static, ()> {
     XPORT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The steps of this rank that wait for XPORT, counted from `xport_wait` until the lock is theirs
+/// (`idle`'s entry counts too): `idle`'s poll, which never blocks on the lock, stands down while
+/// the count is not 0, so a step's wait outranks every poll of the lanes (worker.rs `idle`).
+static XPORT_WAITERS: AtomicU32 = AtomicU32::new(0);
+
+/// Lock XPORT as a step of a worker does, counted as a waiter until the lock is held. Between the
+/// count and the lock there is no effect that unwinds, so the count needs no guard to correct it.
+fn xport_wait() -> MutexGuard<'static, ()> {
+    XPORT_WAITERS.fetch_add(1, SeqCst);
+    let x = xport();
+    XPORT_WAITERS.fetch_sub(1, SeqCst);
+    x
 }
 
 /// The payload of the unwind that ends an aborted worker. Not a panic: the hook never runs for it.
@@ -70,7 +89,7 @@ fn route(entries: &[Entry], t: &Transport, to: End, ty: TypeId, name: &str) -> R
 }
 
 pub(crate) fn send(to: End, ty: TypeId, name: &str, bytes: &[u8]) -> Result<(), Full> {
-    let _x = xport();
+    let _x = xport_wait();
     let (t, entries) = parts();
     let id = route(entries, t, to, ty, name);
     match t.send(id, bytes) {
@@ -81,7 +100,7 @@ pub(crate) fn send(to: End, ty: TypeId, name: &str, bytes: &[u8]) -> Result<(), 
 }
 
 pub(crate) fn recv(ty: TypeId, out: &mut [u8]) -> bool {
-    let _x = xport();
+    let _x = xport_wait();
     let l = local();
     let t = l.endpoint.as_mut().expect("trame: a worker operation outside a worker");
     live(t);
@@ -94,7 +113,7 @@ pub(crate) fn recv(ty: TypeId, out: &mut [u8]) -> bool {
 }
 
 pub(crate) fn offer(ty: TypeId) -> bool {
-    let _x = xport();
+    let _x = xport_wait();
     let l = local();
     let t = l.endpoint.as_mut().expect("trame: a worker operation outside a worker");
     live(t);
@@ -107,7 +126,7 @@ pub(crate) fn offer(ty: TypeId) -> bool {
 
 /// The index of this worker's route to `to` with `ty` among its outgoing routes (plan.rs `outgoing`).
 pub(crate) fn route_index(to: End, ty: TypeId) -> Option<usize> {
-    let _x = xport();
+    let _x = xport_wait();
     let (t, entries) = parts();
     let to = rank_of(to, t.lay().workers);
     plan::outgoing(entries, t.me()).position(|e| e.to == to && e.ty == ty)
@@ -124,7 +143,7 @@ pub(crate) fn incoming(ty: TypeId) -> Option<usize> {
 
 /// Whether the outgoing route at index `route` has room, as `route_index` numbers it.
 pub(crate) fn room(route: usize) -> bool {
-    let _x = xport();
+    let _x = xport_wait();
     let (t, entries) = parts();
     let me = t.me();
     let id = plan::outgoing(entries, me)
@@ -247,7 +266,9 @@ pub(crate) fn epoch() -> u64 {
 
 /// Sleep on the epoch `epoch` came from (see `epoch`). The narrowing is exact: the value was a u32.
 pub(crate) fn idle(epoch: u64) {
-    let x = xport();
+    // Counted, as a step's lock is: the entry can block (a sibling holding the lock for an effect,
+    // or for the no-lanes sleep), and an uncounted waiter is exactly the barging this module stops.
+    let x = xport_wait();
     let t = parts().0;
     if !t.has_lanes() {
         t.sleep(epoch as u32);
@@ -258,25 +279,41 @@ pub(crate) fn idle(epoch: u64) {
     drop(x);
     let (e, _, _) = fast();
     loop {
-        let x = xport();
-        let t = parts().0;
-        t.poll_lanes();
-        drop(x);
+        // The poll takes the lock only when no step of this rank waits for it (XPORT_WAITERS) and
+        // the lock is free at once (try_lock): an idle agent never blocks a step on the lock, and a
+        // step blocked on the lock is never barged past by a poll. A poll holds the lock for one
+        // bounded observe of every lane (receiver.rs `OBSERVE_BUDGET`), so a step that wants the
+        // lock while a poll runs waits one poll, never a whole scan. The poll itself cannot starve:
+        // a step holds the lock for one effect, so the count returns to 0 between effects.
+        if XPORT_WAITERS.load(SeqCst) == 0 {
+            if let Ok(x) = XPORT.try_lock() {
+                let t = parts().0;
+                t.poll_lanes();
+                drop(x);
+            }
+        }
         // A SIGUSR1 asked for a debug dump; a plain load when the flag is unset (docs/debug.md).
-        // A worker with a lane never sleeps, so this poll is the only dump trigger it has.
+        // A worker with a lane never sleeps, so this poll is the only dump trigger it has, and it
+        // runs whether or not the lock was free.
         crate::debug::check_requested();
         let after = u64::from(e.load(SeqCst));
         if after != epoch {
             crate::debug::rec(crate::debug::op::WAKE, epoch, after);
             return;
         }
-        std::hint::spin_loop();
+        // A waiter means this agent's core is contended: yield the core to it (the waiter may be
+        // this core's other thread), and its lock, which the count already left free.
+        if XPORT_WAITERS.load(SeqCst) != 0 {
+            std::thread::yield_now();
+        } else {
+            std::hint::spin_loop();
+        }
     }
 }
 
 /// Run `f` on this rank's endpoint under the transport lock (roles/runner.rs: results and aborts).
 pub(crate) fn with_endpoint<R>(f: impl FnOnce(&Transport) -> R) -> R {
-    let _x = xport();
+    let _x = xport_wait();
     let l = local();
     f(l.endpoint.as_ref().expect("trame: a worker operation outside a worker"))
 }
@@ -288,12 +325,12 @@ pub(crate) fn stop_requested() -> bool {
 
 /// This worker's rank.
 pub(crate) fn me() -> u32 {
-    let _x = xport();
+    let _x = xport_wait();
     parts().0.me()
 }
 
 pub(crate) fn now() -> (ClockId, u64) {
-    let _x = xport();
+    let _x = xport_wait();
     let (t, _) = parts();
     // The clock is named by the host: each host has its own CLOCK_MONOTONIC start (hosts.rs).
     (ClockId::new(u64::from(crate::backends::mpi::transport::hosts::host().id) + 1), t.elapsed())

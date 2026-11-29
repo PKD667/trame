@@ -280,6 +280,10 @@ path = "check/programs/xhost_abort.rs"
 name = "xhost_deadlock"
 path = "check/programs/xhost_deadlock.rs"
 
+[[example]]
+name = "xhost_idle"
+path = "check/programs/xhost_idle.rs"
+
 # The AVX2 lane slice functions against the scalar loop (check/math/bench.rs): timings, after a bit-equality check.
 [[example]]
 name = "math_bench"

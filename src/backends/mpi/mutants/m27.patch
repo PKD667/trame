@@ -1,0 +1,15 @@
+# violates: none that a run's output shows: without the gate an idle agent's poll barges a step
+#   waiting for the lock instead of standing down, which delays steps, it does not reorder them;
+#   delivery is by head slot (T1) and the counts do not depend on who polls. The gate's purpose is
+#   a step's wait outranking a poll, a priority no output shows; xhost_idle catches it only as a
+#   slow end, and only when the race is lost.
+# expect: survives the matrix (output same on every program); killed by nothing in check/programs.
+--- a/backends/mpi/roles/worker.rs
++++ b/backends/mpi/roles/worker.rs
+@@ -288,7 +288,7 @@
+         // a step holds the lock for one effect, so the count returns to 0 between effects.
+-        if XPORT_WAITERS.load(SeqCst) == 0 {
++        {
+             if let Ok(x) = XPORT.try_lock() {
+                 let t = parts().0;
+                 t.poll_lanes();

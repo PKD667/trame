@@ -1,7 +1,7 @@
 ---- MODULE Edit ----
 \* The leader's edit handshake of one worker, on one node: backends/mpi/roles/leader.rs `edit` (lines 116-153), the slot
-\* scheduler's `remote_edit` and `agent` (src/worker.rs 484-504, 569-629), backends/mpi/roles/worker.rs `edit_request` (207),
-\* `edit_held` (214), `idle` (240), and the wait protocol of backends/mpi/waiting/epoch.rs (`bump_word` 48, `sleep_on` 96,
+\* scheduler's `remote_edit` and `agent` (src/worker.rs 484-504, 569-629), backends/mpi/roles/worker.rs `edit_request` (235),
+\* `edit_held` (242), `idle` (268), and the wait protocol of backends/mpi/waiting/epoch.rs (`bump_word` 48, `sleep_on` 96,
 \* `leader_wait` 73); `finish` (roles/results.rs 35-43). Contract clauses S1, S3, S4, P2 (a pool edit is this handshake once per worker; the model has one
 \* worker), M5 (what f wrote is visible to steps that start after the release: not modelled, see below).
 \* Interleaving semantics, every access SeqCst, as in Epoch.tla.
@@ -15,7 +15,7 @@
 \* both waiters: the leader's at W5, the worker's at Dk. Epoch.tla leaves it out; the same sleep_on is used on both sides.
 \* The epoch words are not reduced modulo 2^32 here (EpochWrap in Epoch.tla covers the wrap).
 \* XACK = TRUE is the deliberately broken variant in which `edit_held` takes XPORT (as `with_endpoint` does); the
-\* code does not (backends/mpi/roles/worker.rs `edit_held`, 214-222). WAITREL = FALSE is the broken variant in which the leader
+\* code does not (backends/mpi/roles/worker.rs `edit_held`, 242-250). WAITREL = FALSE is the broken variant in which the leader
 \* does not wait for HELD = 0 before the next edit; the code waits (leader.rs 150).
 \* Not modelled: timeouts of the idle sleep, spurious futex returns, steps' own transport calls that need XPORT,
 \* several workers (a pool edit repeats the handshake per worker and waits for all), stop, failure, abort,
