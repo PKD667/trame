@@ -80,7 +80,10 @@ not finish, so they check nothing (`src/backends/README.md`, and the proofs dire
 Replay, since S6 is part of `may_start`.
 
 **S7 Shares.** Model (`contested_shares_follow_weights`); measurement (`shares_follow_weights`,
-`examples/weights_time.rs`). No backend states its tolerance.
+`examples/weights_time.rs`). Each backend states its tolerance in its `guarantees.tsv`: a backend
+whose service is 1 per step and whose choice is `Sched::choose` is exact to 1 step (`shares_follow_weights`
+allows 3/total over its 2 s window); a backend whose service is wall time is within 2% of the weight
+ratio over 2 s on an unloaded host, one run on one machine.
 
 **S8 Failure.** Model; programs `err` and `err_done`.
 

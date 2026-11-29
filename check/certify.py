@@ -30,39 +30,11 @@ import guarantees  # the same vocabulary, the same rows: one source, not two
 COLS = ("backend", "clause", "claim", "method", "evidence", "bound", "status", "source")
 AUTHORED_COLS = ("clause", "status", "claim", "evidence", "bound")
 MEMORY = ("M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8")  # the memory clauses a SAFETY comment may name
-
-# The model inventory: each model of the MODELS heredoc of a backend's proofs/run.sh maps to the clauses its
-# module states. A model the heredoc adjudicates and this map does not name is an error: the map keeps up or fails.
-MODEL_CLAUSES = {
-    # Epoch.tla: the wait protocol of one epoch word, its sleepers and bumper (S3 Wake).
-    "Epoch": ["S3"],
-    # Epoch.tla at two sleepers (MCEpoch2): the same protocol at N >= 2.
-    "Epoch2": ["S3"],
-    # Epoch.tla at three sleepers (MCEpoch3).
-    "Epoch3": ["S3"],
-    # Epoch.tla with the transport lock XPORT (MCEpochXport): the worker rank as it runs.
-    "EpochXport": ["S3"],
-    # Epoch.tla, the earlier flag protocol (MCEpochFlag): NoLostWakeup is violated, a counterexample that must exist.
-    "EpochFlag": ["S3"],
-    # Epoch.tla, the flag protocol with the announced bumper (MCEpochFlagAnnounced): Announced is violated.
-    "EpochFlagAnnounced": ["S3"],
-    # Epoch.tla, the flag protocol under the transport lock (MCEpochFlagXport).
-    "EpochFlagXport": ["S3"],
-    # Epoch.tla at the wrap of the 32-bit word (MCEpochWrap): NoLostWakeup is violated.
-    "EpochWrap": ["S3"],
-    # Lane.tla: one lossless cross-host route of transport/cross, capacity by credit (F5 keeps T1-T3 while both workers run).
-    "Lane": ["F5", "T1", "T2", "T3"],
-    # Lane.tla with three frames in flight (MCLane3).
-    "Lane3": ["F5", "T1", "T2", "T3"],
-    # Lane.tla at the credit wrap (MCLaneOver): Chain is violated, a counterexample that must exist.
-    "LaneOver": ["F5", "T1", "T2", "T3"],
-    # Detect.tla: the leaders' deadlock detector of roles/detect.rs (E2: Deadlock only where the worker is stuck).
-    "Detect": ["E2"],
-    # Detect.tla, one round only (MCDetectOnce): Sound is violated.
-    "DetectOnce": ["E2"],
-    # EditNoWait.tla: the leader's edit handshake, whose module header names S1, S3, S4 and P2 (M5 it names as not modelled).
-    "EditNoWait": ["S1", "S3", "S4", "P2"],
-}
+# The memory clauses Miri's run of the crate's tests actually bears on: meaning, mutation, allocation,
+# visibility and lifetimes, which its aliasing and leak checks exercise through the tests' allocators
+# and drops. M1 (placement), M6 (a domain's bound: no test fills a domain) and M8 (the share's
+# arithmetic) are not exercised by any test Miri runs, so naming Miri there would overstate them.
+MIRI_CLAUSES = ("M2", "M3", "M4", "M5", "M7")
 
 # A row's status, from its methods, strongest first. `model-checking` gives `proven-under-model` only when the
 # model inventory covers the clause: a row may cite the method, the inventory says whether a model exists to
@@ -130,12 +102,19 @@ def resolve_methods(backend, row, vocab, errors):
     return out
 
 
+CLAUSE_ID = re.compile(r"[RLSTPMEQF]\d+\Z")
+
+
 def inventory(root, backend, errors=None):
-    """The models a backend's proofs/run.sh adjudicates, and the clauses each covers (MODEL_CLAUSES)."""
+    """The models a backend's proofs/run.sh adjudicates, and the clauses each declares. The mapping lives
+    with the model, not here: the MODELS heredoc is `name : root module : expected line : clauses`, the
+    script's own loop reads the first three fields, and this reading takes the fourth. A model whose line
+    has no fourth field, or names a token that is not a clause id, is an error; the expected line holds no
+    colon, so the fourth field is the last."""
     run = os.path.join(root, "src", "backends", backend, "proofs", "run.sh")
     if not os.path.isfile(run):
         return {}
-    models = []
+    out = {}
     in_heredoc = False
     for line in open(run):
         s = line.strip()
@@ -144,14 +123,29 @@ def inventory(root, backend, errors=None):
             continue
         if in_heredoc and s == "MODELS":
             break
-        if in_heredoc and s:
-            models.append(s.split(":")[0].strip())
-    unknown = [m for m in models if m not in MODEL_CLAUSES]
-    if unknown and errors is not None:
-        errors.append(
-            f"{backend}/proofs/run.sh adjudicates {', '.join(unknown)}, which MODEL_CLAUSES of check/certify.py does not map"
-        )
-    return {m: MODEL_CLAUSES[m] for m in models if m in MODEL_CLAUSES}
+        if not (in_heredoc and s):
+            continue
+        fields = s.split(":")
+        name = fields[0].strip()
+        cell = fields[3].strip() if len(fields) > 3 else ""
+        if not cell:
+            if errors is not None:
+                errors.append(
+                    f"{backend}/proofs/run.sh: model {name} declares no clauses in the MODELS heredoc's "
+                    "fourth field: a model that names none covers nothing"
+                )
+            continue
+        ids = [c.strip() for c in cell.split(",")]
+        bad = [c for c in ids if not CLAUSE_ID.fullmatch(c)]
+        if bad:
+            if errors is not None:
+                errors.append(
+                    f"{backend}/proofs/run.sh: model {name} declares {', '.join(bad)}, "
+                    "which is not a clause id of CONTRACT.md"
+                )
+            continue
+        out[name] = ids
+    return out
 
 
 def q_bounds(root, errors):
@@ -266,6 +260,14 @@ def miri_covers(root, backend):
     return bool(os.path.isfile(d) and re.search(r"cargoTests\s*=\s*true\b", open(d).read()))
 
 
+def deterministic(root, backend):
+    """Whether the backend's descriptor says a run is a function of the program: its mutants and programs
+    are validate verdicts, derivations; a non-deterministic backend's are lab experiments, runs of real
+    processes (src/backends/README.md, The descriptor)."""
+    d = os.path.join(root, "src", "backends", backend, "backend.nix")
+    return bool(os.path.isfile(d) and re.search(r"deterministic\s*=\s*true\b", open(d).read()))
+
+
 def authored_rows(root, backend, vocab, clause_ids, errors):
     """The hand-written rows of src/backends/<backend>/certificates.tsv, validated: clause and status from the
     vocabulary, every cited path in the tree, claim and bound non-empty, at most three rows, header exact."""
@@ -316,9 +318,15 @@ def generate(root, backend, vocab, clause_list, errors):
     by_clause = {r["clause"]: r for r in g_rows}
     models = inventory(root, backend, errors)
     covered = sorted({c for cs in models.values() for c in cs})
+    stray = [c for c in covered if c not in {c for c, _ in clause_list}]
+    if stray:
+        errors.append(
+            f"{backend}/proofs/run.sh: declares clauses {', '.join(stray)}, which CONTRACT.md does not state"
+        )
     q = q_bounds(root, errors)
     runs = locked_runs(root)
     cnt = counts(root, backend)
+    mutants_record = "verdict" if deterministic(root, backend) else "lab experiment"
     shared, own = unsafe_sites(root, backend)
     all_sites = shared + own
     uncited = sum(1 for _, _, t in all_sites if not t)
@@ -335,7 +343,7 @@ def generate(root, backend, vocab, clause_list, errors):
         methods = resolve_methods(backend, r, vocab, errors)
         if cov and "model-checking" not in methods:
             methods.append("model-checking")
-        if cid in MEMORY and miri:
+        if cid in MIRI_CLAUSES and miri:
             methods.append("miri")
         methods = [t for t in vocab["method"] if t in methods]  # the vocabulary's order, a stable table
 
@@ -344,7 +352,7 @@ def generate(root, backend, vocab, clause_list, errors):
         if "programs" in methods:
             evidence.append(f"check/programs: {cnt['programs']} programs (*.rs)")
             evidence.append(
-                f"mutation: {cnt['mutants']} patches (src/backends/{backend}/mutants, verdict mutants-{backend})"
+                f"mutation: {cnt['mutants']} patches (src/backends/{backend}/mutants, {mutants_record} mutants-{backend})"
             )
         if "tests" in methods:
             evidence.append(f"tests: {cnt['tests']} test files (tests/*.rs)")
@@ -352,7 +360,7 @@ def generate(root, backend, vocab, clause_list, errors):
             evidence.append(f"check/rejections/cases: {cnt['rejections']} cases (*.rs, recursive)")
         if cov:
             names = ", ".join(sorted(m for m, cs in models.items() if cid in cs))
-            evidence.append(f"models: {names} (proofs/run.sh; MODEL_CLAUSES of check/certify.py)")
+            evidence.append(f"models: {names} (proofs/run.sh, the MODELS heredoc's clause declarations)")
         if cid in MEMORY:
             citing = [f"{p}:{l}" for p, l, t in all_sites if cid in t]
             evidence.append(
@@ -361,7 +369,7 @@ def generate(root, backend, vocab, clause_list, errors):
                 f"({len(shared)} shared, {len(own)} this backend's), {cited_any} cite a clause "
                 "(check/proofs/unsafe-registry.sh)"
             )
-            if miri:
+            if miri and cid in MIRI_CLAUSES:
                 evidence.append("check/proofs/miri.sh: the crate's tests under Miri, Tree Borrows")
         status, notes = status_of(methods, cov)
         if cid in ("Q1", "Q2") and q:
@@ -387,11 +395,18 @@ def generate(root, backend, vocab, clause_list, errors):
             bound.append("a model is not the code, checked at its bounds only")
         if cid in MEMORY:
             bound.append(f"{uncited} of the backend's {len(all_sites)} unsafe blocks cite no clause")
-            bound.append(
-                "Miri runs the crate's tests only, loops shrunk under cfg!(miri)"
-                if miri
-                else "Miri does not run this backend: its tests need a launcher"
-            )
+            if cid in MIRI_CLAUSES:
+                bound.append(
+                    "Miri runs the crate's tests only, loops shrunk under cfg!(miri)"
+                    if miri
+                    else "Miri does not run this backend: its tests need a launcher"
+                )
+            else:
+                bound.append(
+                    "Miri runs the crate's tests but exercises nothing of this clause under them"
+                    if miri
+                    else "Miri does not run this backend: its tests need a launcher"
+                )
         if cid in ("Q1", "Q2"):
             bound.append("a measurement is per deployment")
         rows_.append(

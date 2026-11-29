@@ -2,8 +2,10 @@
 """trame: build a trame program for a backend, and run it through that backend's launch.
 
   trame backends                                   the backends of this tree
-  trame build [--backend NAME] [--check] [CARGO ARGS]
-  trame run   [--backend NAME] [--split S] [--bind B] [--timeout T] [--out DIR] PROGRAM [-- ARGS]
+  trame build [--backend NAME] [--check] [--debug] [--debug-dump] [CARGO ARGS]
+  trame run   [--backend NAME] [--split S] [--workers W] [--bind B] [--timeout T] [--out DIR] PROGRAM [-- ARGS]
+  trame debug <tool> [ARGS...]                     a debug tool over a run's dump directory (docs/debug.md);
+                                                   bare `trame debug` lists the tools
 
 A backend is a directory of src/backends/ with a `launch` (src/backends/README.md, Launch). It is a build choice (one per
 build), so `build` and `run` take the same --backend. Without one, TRAME_BACKEND names it; failing that, the only backend
@@ -12,12 +14,18 @@ of the tree; with several the choice is yours and `trame` says which exist. Noth
 writes what each printed; `run` prints host 0's stdout first, then the others', and exits with the launch's status.
 Hosts come from the job (nixsci sets NIX_DEPLOY_HOSTFILE), or this machine alone.
 
+`build` turns the backend on as a cargo feature: the package's own when its Cargo.toml declares it, `trame/<name>`
+on the trame dependency otherwise — an external crate builds without forwarding this tree's features. --debug omits
+--release; --debug-dump compiles the debug dump in (docs/debug.md).
+
 Environment: TRAME_BACKENDS (a directory of <name>/launch; the packaged CLI sets it, otherwise src/backends/ of this tree),
-TRAME_BACKEND (the default backend), TRAME_TOOLCHAIN (the driver's rustc, for --check), CARGO_TARGET_DIR."""
+TRAME_BACKEND (the default backend), TRAME_TOOLCHAIN (the driver's rustc, for --check), TRAME_DEBUG_DIR (the debug
+tools; the packaged CLI sets it, otherwise check/debug/ of this tree), CARGO_TARGET_DIR."""
 import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 
@@ -44,17 +52,29 @@ def choose(name):
     return name
 
 
-def take(argv, flags):
+def take(argv, flags, bare_flags=("--check",)):
     """Split argv into {flag: value} for the flags that take a value, the bare flags found, and the rest."""
     vals, bare, rest, it = {}, set(), [], iter(argv)
     for a in it:
         if a in flags:
             vals[a] = next(it, None) or die(f"{a} needs a value")
-        elif a in ("--check",):
+        elif a in bare_flags:
             bare.add(a)
         else:
             rest.append(a)
     return vals, bare, rest
+
+
+def feature_of(backend):
+    """The cargo feature that turns the backend on for the package of ./Cargo.toml: its own `<backend>` feature
+    when the manifest declares one, else `trame/<backend>` on the trame dependency — an external crate that does
+    not forward this tree's features still builds."""
+    try:
+        with open("Cargo.toml", "rb") as f:
+            declared = tomllib.load(f).get("features", {})
+    except (FileNotFoundError, tomllib.TOMLDecodeError):
+        return backend
+    return backend if backend in declared else f"trame/{backend}"
 
 
 def target_dir(backend):
@@ -62,7 +82,7 @@ def target_dir(backend):
 
 
 def build(argv):
-    vals, bare, rest = take(argv, ("--backend",))
+    vals, bare, rest = take(argv, ("--backend",), ("--check", "--debug", "--debug-dump"))
     backend = choose(vals.get("--backend"))
     env = dict(os.environ)
     if "--check" in bare:
@@ -73,9 +93,39 @@ def build(argv):
     else:
         cmd = ["cargo", "build"]
         env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cfg trame_checked").strip()
+    if "--debug-dump" in bare:
+        # The debug dump (docs/debug.md): a build writes its records only with this cfg.
+        env["RUSTFLAGS"] = (env.get("RUSTFLAGS", "") + " --cfg debug_dump").strip()
     env["CARGO_TARGET_DIR"] = str(target_dir(backend))
-    cmd += ["--release", "--no-default-features", "--features", backend] + rest
-    os.execvpe(cmd[0], cmd, env)
+    cmd += ["--no-default-features", "--features", feature_of(backend)]
+    if "--debug" not in bare:
+        cmd += ["--release"]
+    os.execvpe(cmd[0], cmd + rest, env)
+
+
+def debug_dirs():
+    dirs = []
+    if os.environ.get("TRAME_DEBUG_DIR"):
+        dirs.append(Path(os.environ["TRAME_DEBUG_DIR"]))
+    dirs.append(Path(__file__).resolve().parents[2] / "check" / "debug")
+    return dirs
+
+
+def debug(argv):
+    """trame debug <tool> [ARGS...]: run a debug tool of check/debug over a run's dump directory."""
+    tools = {}
+    for d in debug_dirs():
+        if d.is_dir():
+            for p in sorted(d.glob("*.py")):
+                # read.py is a library the tools import, not a tool itself; `__*.py` are private.
+                if p.stem == "read" or p.stem.startswith("__"):
+                    continue
+                tools.setdefault(p.stem, p)
+    if not argv or argv[0] not in tools:
+        names = " ".join(sorted(tools)) or "(none found)"
+        die(f"choose a debug tool: trame debug <tool> [ARGS...]; the tools are: {names}")
+    script = str(tools[argv[0]].resolve())
+    os.execv(sys.executable, [sys.executable, script, *argv[1:]])
 
 
 def find(name, backend):
@@ -97,14 +147,14 @@ def run(argv):
     if "--" in argv:
         k = argv.index("--")
         argv, args = argv[:k], argv[k + 1:]
-    vals, _, rest = take(argv, ("--backend", "--split", "--bind", "--timeout", "--out"))
+    vals, _, rest = take(argv, ("--backend", "--split", "--workers", "--bind", "--timeout", "--out"))
     if len(rest) != 1:
-        die("usage: trame run [--backend NAME] [--split S] [--bind B] [--timeout T] [--out DIR] PROGRAM [-- ARGS]")
+        die("usage: trame run [--backend NAME] [--split S] [--workers W] [--bind B] [--timeout T] [--out DIR] PROGRAM [-- ARGS]")
     backend = choose(vals.get("--backend"))
     binary = find(rest[0], backend)
     out = vals.get("--out") or tempfile.mkdtemp(prefix="trame-run-")
     cmd = [str(backends_dir() / backend / "launch"), "--out", out]
-    for flag in ("--split", "--bind", "--timeout"):
+    for flag in ("--split", "--workers", "--bind", "--timeout"):
         if flag in vals:
             cmd += [flag, vals[flag]]
     rc = subprocess.run(cmd + ["--", binary, *args]).returncode
@@ -118,9 +168,11 @@ def run(argv):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "run", "backends"):
-        die("usage: trame backends|build|run ...")
+    if len(sys.argv) < 2 or sys.argv[1] not in ("build", "run", "backends", "debug"):
+        die("usage: trame backends|build|run|debug ...")
     if sys.argv[1] == "backends":
         print("\n".join(backends()))
+    elif sys.argv[1] == "debug":
+        debug(sys.argv[2:])
     else:
         (build if sys.argv[1] == "build" else run)(sys.argv[2:])

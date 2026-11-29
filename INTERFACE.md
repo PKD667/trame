@@ -126,6 +126,11 @@ Counted loops over an acyclic call graph are LOOP programs (Meyer & Ritchie, 196
 always terminate. This is why every step returns. It bounds the work of a step but not its duration.
 Unbounded work must be split into more steps or more items.
 
+The effect sets are the driver's, not prose. Of $\Sigma_C$, a step performs `send`, `recv`, `me`, `now`
+and `parallel`; of these, `me` is the one effect that names the calling worker, so it is a step effect
+and forbidden in items (Section 3.1, Effects). The host effects — the peer channel, the topology and
+`Run` — are not in $\Sigma_C$ at all: only a leader, a builder or an edit performs them.
+
 ### 3.1 What a step body may call
 
 The lists $A_C$ and $A_I$ are the files `crates/driver/lists/A_C.txt` and `A_I.txt`; the checker reads
@@ -140,6 +145,7 @@ them and nothing else. What they mean for a program:
 | Other collections | none | `VecDeque`, `BTreeMap` and the rest of `alloc::collections`; `HashMap` and `HashSet` in any level, because no hasher is listed |
 | Text | reading a `String` or `&str` | `format!`, building a `String` |
 | Numbers | `+ - * /` with overflow checks, comparisons, `Option` and `Result` combinators, the float operations listed under Floating point | `std` anything, so `f64::exp`, `ln`, `powf`, `sqrt`; use `trame::math::f64::exp` and the like (`math::f32` for `f32`). `f64::max` and `min`, for which `trame::math::f64::max` and `min` stand in |
+| Effects | `me` (below): a step effect, so a step may call it and an item may not | every other effect of $\Sigma_C$, and every host effect: `host`, `hosts`, `workers`, `system::info`, `system::left`, `is_leader`, `peer_send`, `peer_recv`, `peer_wait`, `share`, `Topology::new`, `Topology::launch`, `Run::*` are Host-only, so a step and an item are refused them. The driver's lists (`crates/driver/lists/effects.txt`) say which paths name which effect |
 | Memory | the fields of the write set | `static`, `thread_local!`, `Cell`, atomics, `Rc`, `Arc`, raw pointers, `unsafe` |
 
 > **Definition (Bound in the call).** `drain::<M, N>(body)` takes at most $N$ messages of type `M` by `recv`
@@ -655,7 +661,8 @@ result is $\mathsf{failed}(e)$. A panic in a step is not a result: it aborts the
 `parallel!` applies an item function to many inputs. Each input has a key, and each key selects a
 slot. The inputs with the same key are folded into their slot in input order. Different keys are
 independent, so a backend may run them in parallel. A map is the case where each input has its own
-key. The fold works in place and allocates nothing.
+key, and `key = index` is the case where the key is the position itself: item i folds into slot i.
+The fold works in place and allocates nothing.
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#ffffff','primaryTextColor':'#000000','primaryBorderColor':'#000000','lineColor':'#000000','secondaryColor':'#ffffff','tertiaryColor':'#ffffff','clusterBkg':'#ffffff','clusterBorder':'#000000','edgeLabelBackground':'#ffffff','actorBkg':'#ffffff','actorBorder':'#000000','actorTextColor':'#000000','actorLineColor':'#000000','signalColor':'#000000','signalTextColor':'#000000','noteBkgColor':'#ffffff','noteBorderColor':'#000000','noteTextColor':'#000000','labelBoxBkgColor':'#ffffff','labelBoxBorderColor':'#000000','fontFamily':'monospace'},'themeCSS':'rect.actor,rect.note,.note rect,.statediagram-note rect{fill:#fff!important;stroke:#000!important} line,.actor-line{stroke:#000!important} .arrowheadPath,marker path{fill:#000!important;stroke:#000!important} circle.state-end{stroke:#000!important} text,.noteText,.state-note text{fill:#000!important}'}}%%
@@ -669,10 +676,16 @@ the same time; each runs in input order.
 
 > **Definition (Parallel effect).** $\mathsf{parallel}(F, \kappa, C, \bar x, S)$ takes an item
 > function $F$, a key function $\kappa$, a shared context $C$, inputs $\bar x$ and slots $S$. It
-> aborts, before running any item, unless $\kappa(x_i) < |S|$ for every $i$. Otherwise it answers the
-> slots $S'$ defined below. For each key $k$, let $i_1 < \dots < i_m$ be the positions whose key is $k$.
-> In Rust, an item is `#[trame::item(key = ...)] fn f(item: &I, slot: &mut S, cx: &C)`, where the key
-> is an expression over `item`, run as `parallel!(f, &cx, &items, &mut slots)`.
+> aborts unless $\kappa(x_i) < |S|$ for every $i$: the check and the fold share one pass, in blocks of
+> 256 inputs, so a key outside the slots aborts after the inputs of the blocks before its own have
+> run. The inputs of one key still run in input order. In a checked run the abort is the end of the
+> run (CONTRACT.md E1), so no partial answer is observed; an unchecked build that catches the panic
+> may observe the slots those blocks wrote. Otherwise it answers the slots $S'$ defined below. For
+> each key $k$, let $i_1 < \dots < i_m$ be the positions whose key is $k$. In Rust, an item is
+> `#[trame::item(key = ...)] fn f(item: &I, slot: &mut S, cx: &C)`, where the key is an expression
+> over `item`; it may be the position: `key = index` (the bare identifier) is the positional form,
+> $\kappa(i, x) = i$, whose item $i$ folds into slot $i$, and whose whole check is $|\bar x| \le |S|$,
+> made before any input runs. It runs as `parallel!(f, &cx, &items, &mut slots)`.
 
 $$
 s_0 = S[k], \qquad s_j = F(x_{i_j},\ s_{j-1},\ C), \qquad S'[k] = s_m
@@ -694,8 +707,8 @@ joins. These acts are part of the environment, so no step performs them. A worke
 changed sends the leader a message.
 
 **Waiting.** `Run::wait` blocks until something changed for the leader since its last `wait`: a frame
-reached it, a worker got a result, or the run aborted. A leader that calls `recv`, and `wait` only
-when `recv` found nothing, never polls. Dropping a `Run` does not stop the workers.
+reached it, a worker got a result, a route a worker waits on gained room, or the run aborted. A leader that calls
+`recv`, and `wait` only when `recv` found nothing, never polls. Dropping a `Run` does not stop the workers.
 
 ```rust
 loop {
@@ -790,7 +803,9 @@ path.
 > **Definition (Peer channel).** A peer of a leader is the leader of any other host: with $H$ hosts,
 > every leader has the $H - 1$ others, whether or not their hosts share a route. Leaders exchange
 > objects (Definition (Objects)) over a channel that is not a route. `Run::leader_send(HostId(h), &o)` sends
-> to host $h$'s leader, and `Run::leader_recv::<T>()` answers the next object of type `T` from a peer leader
+> to host $h$'s leader and answers `Result<(), Full>`: `Full` means the peer channel had no room for the whole
+> object and sent none of it, so the caller may send it again after `Run::wait`. `Run::leader_recv::<T>()` answers
+> the next object of type `T` from a peer leader
 > with the host it came from, or `None`. Objects of one type from one peer arrive in the order they were
 > sent. A send does not wait for its receiver, so two leaders that send each other objects of any size at once
 > do not deadlock; the run ends after every object a leader sent has been taken. A host is not its own peer,
@@ -860,14 +875,15 @@ Each host has its own clocks, so readings of two hosts never compare (Section 5.
 
 Every public name of the crate is listed here with the part of $T$ it stands for. A name not listed is
 not part of the interface, and a name with a leading `__` is internal. All names are at the crate
-root, except the functions of `trame::math`.
+root, except the functions of `trame::math`, which are grouped under `trame::math::f32` and
+`trame::math::f64` by the type they take.
 
 | Name | Kind | Stands for |
 |---|---|---|
 | `#[trame::message]` | attribute on a struct | a tag and its message type (Section 3) |
 | `#[trame::state(steps(a, b), stop = f, pool = P, error = E)]` | attribute on a struct | a worker's fields $F_w$ and its steps; `stop`, `pool` and `error` are optional (5.3) |
 | `#[trame::step(S, receives = A, B, weight = w)]` | attribute on a fn | a step of `S`: $R(i)$, $W(i)$, its tags and $\omega_0(i)$; `receives` and `weight` are optional (5.3) |
-| `#[trame::item(key = e)]` | attribute on a fn | an item function $F$ and its key $\kappa$ (5.4) |
+| `#[trame::item(key = e)]`, `key = index` | attribute on a fn | an item function $F$ and its key $\kappa$ (5.4); `key = index` is the positional form, $\kappa(i, x) = i$ |
 | `parallel!(f, &cx, &items, &mut slots)` | macro | $\mathsf{parallel}$ (5.4) |
 | `#[derive(trame::Plain)]` | derive | `Plain` for a struct or enum whose fields are all plain (Section 3) |
 | `Plain` | unsafe trait | a type a state, the pool or an error may hold (Section 3) |
@@ -885,7 +901,7 @@ root, except the functions of `trame::math`.
 | `system::left() -> Option<u64>` | fn | what is left of this worker's share in the builder running now (6); `None` outside a builder or an edit |
 | `workers(HostId) -> Option<u32>` | fn | the workers of host $h$, leader not counted; `None` when not yet known (6) |
 | `Reading` | type: `since`, `clock`, `new` | a reading of one clock; plain, not a message (5.1, Definition (Comparing readings)) |
-| `ClockId` | type: `detached` | the clock of a reading (5.1) |
+| `ClockId` | type: `DETACHED`, `detached(n)` | the clock of a reading (5.1); ids below `ClockId::DETACHED` are the clocks backends own, ids at or above it are the ones a program names with `ClockId::detached` |
 | `Stamped<M>` | type: fields `at: Reading`, `value: M` | what the leader's `recv` answers: a message and the sender's reading at its send (5.2, Definition (Stamp)) |
 | `Status` | type: `Progress`, `Done`, `wait()` with `.frame()`, `.room::<M>(to)` and `.weight(w)` | $\mathit{Status}$ (5.3) |
 | `Full` | type | the answer $\mathsf{full}$ (5.2); also the answer of a full `Bounded` |
@@ -894,26 +910,36 @@ root, except the functions of `trame::math`.
 | `Drained` | type: `{ taken, capped }`, `status()` | what `drain` answers (3.1) |
 | `fuel::<N>(body) -> Result<usize, Spent>`, `Spent` | fn, type | a `while` with its bound written down (3.1) |
 | `lend(&mut s, slot, f) -> Option<R>` | fn | take a field's value out, use it with the rest of the state, put it back (3.1, Definition (Lend)) |
-| `Bounded<T>`, `BoundedHeap<T>` | types: `new(cap)`, `push`, `pop`, `clear`, `truncate`, `swap_remove`, `extend_from_slice`, `push_owned`, `peek`, `push_pop`, `cap`, `len`, `is_full`, slice access | fixed-capacity collections a step may use (3.1, Definition (Bounded)) |
+| `Bounded<T>` | type: `new(cap)`, `push`, `push_owned`, `pop`, `clear`, `truncate`, `swap_remove`, `extend_from_slice`, `peek`, `push_pop`, `cap`, `len`, `is_empty`, `is_full`, `as_slice`, `as_mut_slice`, slice access | a `Vec<T>` whose capacity is fixed at `new` and never changes: everything a `Vec` does that does not reallocate (3.1, Definition (Bounded)) |
+| `BoundedHeap<T>` | type: `new(cap)`, `push`, `push_pop`, `pop`, `peek`, `cap`, `len`, `is_empty`, `is_full`, `as_slice` | a binary max-heap over a `Bounded<T>`: the same capacity rule, no allocation after `new` (3.1, Definition (Bounded)) |
 | `Message` | trait, implemented by every plain-data type: `zeroed` | plain data of a tag (Section 3) |
 | `Alloc` | type: `Alloc::new(inner)`, a global allocator | the domain allocation of builders and edits (4, Definition (Building)) |
 | `Topology` | type: `new`, `worker::<S>`, `pool::<P>`, `set`, `route::<M>`, `lossy::<M>`, `launch` | $G$, its declaration and its launch (4) |
 | `Worker<S>` | type: `id`, `take`, `error` | a declared worker, and the leader's access to its state after the join (4, Definition (Join)) |
 | `Pool<P>` | type | the declared pool (4) |
 | `Handle` | sealed trait, implemented by `Worker<S>` and `Pool<P>` | what `Topology::set` and `Run::edit` act on |
-| `WorkerId` | type, from `Worker::id` or `(HostId, k)` | a worker of this host or another (4, 6) |
+| `WorkerId` | type, from `Worker::id` or `WorkerId::from((HostId(h), k))` | a worker of this host or another (4, 6) |
 | `HostId` | type, `HostId(pub u32)` | a host (6) |
 | `Leader` | type, unit | this host's leader as an end of a route; not a worker: no index, state or steps |
 | `End` | type, hidden | an end of a route, made from `WorkerId`, `(HostId, k)` or `Leader`; programs pass those, never an `End` |
 | `Refused` | enum: `UnknownWorker`, `Duplicate`, `ZeroCapacity`, `TwoOwners`, `PoolType`, `Alloc`, `Share`, `PoolUnset`, `Unset`, `CpuFeature`, `Backend`; `Display` | a refusal at launch (4; `Share`: 6, Definition (Memory of a host)) |
-| `Run` | type: `send`, `recv` (answers `Option<Stamped<M>>`), `wait`, `edit`, `stop`, `join`, `leader_send` (answers `Result<(), Full>`), `leader_recv` (answers `Option<(HostId, T)>`) | the leader's side of a run (5.2, 5.5, 6, Definition (Join)) |
+| `Full`, `Malformed` | types, each with `Display` and `Debug` | what a failed send answers (`Full`, 5.2) and what a failed decode answers (`Malformed`, 6, Definition (Objects)); both implement `Display` so `Result<(), Full>` and `Result<T, Malformed>` print their errors |
+| `Run` | type: `send`, `recv` (answers `Option<Stamped<M>>`), `wait`, `edit`, `stop`, `join(self)` (consumes `Run`), `leader_send` (answers `Result<(), Full>`), `leader_recv` (answers `Option<(HostId, T)>`) | the leader's side of a run (5.2, 5.5, 6, Definition (Join)) |
 | `Outcome` | enum: `Returned`, `Stopped`, `Failed`, `Deadlock` | a worker's result (5.3, Definition (Result)) |
-| `math::f32::exp` | fn | the portable f32 exponential. Its accuracy is claimed for inputs in $[-30, 0]$: relative error below 2e-6 against `f64::exp`, tested in `src/math/f32/tests.rs`. Outside that range, no accuracy claim |
-| `math::f64::{exp, ln, exp_m1, powf}` | fn | ports of fdlibm (`e_exp.c`, `e_log.c`, `s_expm1.c`, `e_pow.c`) in plain IEEE arithmetic. The tests assert at most 2 ulp from glibc on 200,000 samples each; the largest measured was 1 ulp (`src/math/f64/tests/sweep.rs`). A sample, not a proof. `powf(1, NaN)` and `powf(-1, ±inf)` are NaN, as in fdlibm |
-| `math::f64::{sqrt, round}` | fn | correctly rounded square root and round-half-away-from-zero, in integer arithmetic: exact |
-| `math::f64::powi` | fn | integer power by squaring in a fixed order, not correctly rounded |
+| `math::f64::exp` | fn | the portable f64 exponential: fdlibm `e_exp.c` in plain IEEE arithmetic, error below 1 ulp (tested in `src/math/f64/tests/sweep.rs`, a sample of 200,000 points, at most 2 ulp from glibc, 1 ulp measured) |
+| `math::f64::ln` | fn | the portable f64 logarithm: fdlibm `e_log.c`, same accuracy as `exp` |
+| `math::f64::{exp_m1, ln_1p}` | fn | `exp(x) - 1` and `ln(1 + x)` by the fdlibm algorithms, exact near 0 |
+| `math::f64::powf` | fn | fdlibm `e_pow.c`; `powf(1, NaN)` and `powf(-1, ±inf)` are NaN, as in fdlibm |
+| `math::f64::{exp2, log2, log10, cbrt, hypot}` | fn | fdlibm algorithms in plain IEEE arithmetic: same accuracy as `exp` |
+| `math::f64::{sin, cos, sin_cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, asinh, acosh, atanh}` | fn | the portable trigonometric and hyperbolic set, each an fdlibm port: same accuracy as `exp`. `sin_cos` answers both in one evaluation |
+| `math::f64::{sqrt, round, ceil, floor, trunc, fract, round_ties_even, mul_add}` | fn | exact or correctly rounded: square root by integer arithmetic, the roundings and the fraction by bit manipulation, `mul_add` a fused multiply-add. No accuracy claim is needed; every result is exact |
+| `math::f64::powi` | fn `(f64, i32) -> f64` | integer power by squaring in a fixed order, not correctly rounded |
 | `math::f64::{max, min}` | fn | comparisons, with the sign of a zero result fixed: `max` gives the zero with its sign bit clear, `min` the one with it set. A NaN argument gives the other. Tested in `src/math/f64/tests/special.rs` |
+| `math::f32::exp` | fn | the portable f32 exponential: `math::f64::exp` of the widened argument rounded once to f32, under 1 ulp over the whole f32 range (`src/math/f32/mod.rs`); its accuracy is claimed for inputs in $[-30, 0]$: relative error below 2e-6 against `f64::exp`, tested in `src/math/f32/tests.rs`. Outside that range, no accuracy claim |
+| `math::f32::{sqrt, ln, exp_m1, ln_1p, exp2, log2, log10, cbrt, hypot, sin, cos, sin_cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, asinh, acosh, atanh, powf, powi, floor, ceil, trunc, fract, round, round_ties_even}` | fn | the widened functions (`src/math/f32/wide.rs`): `math::f64`'s function of the widened argument rounded once to f32, so each is under 1 ulp on every backend. For `sqrt` and the exact roundings the conversion adds nothing: the result is the correctly rounded f32 value. `mul_add` is not among them: a fused f32 operation through f64 would round twice, so it is `math::f32::mul_add` directly (`src/math/f32/fma.rs`) |
 | `math::f32::{max, min}` | fn | the same as `math::f64::{max, min}`, for `f32`. Tested in `src/math/f32/tests.rs` |
+| `math::f64::{exp_slice, ln_slice, sqrt_slice, tanh_slice, sin_slice, cos_slice, floor_slice, ceil_slice, trunc_slice, round_ties_even_slice, max_slice, min_slice, mul_add_slice, sum_slice, dot_slice}` | fn: unary `(&[f64], &mut [f64])`, binary `(&[f64], &[f64], &mut [f64])`, ternary `(&[f64], &[f64], &[f64], &mut [f64])`, `sum_slice(&[f64]) -> f64`, `dot_slice(&[f64], &[f64]) -> f64` | out-of-place slice forms and canonical reductions, always available (no lane feature required). Pure item-level functions, bit-identical across scalar, `lanes-avx2` and `lanes-avx512` — the lane feature changes speed, never bits |
+| `math::f32::{exp_slice, ln_slice, sqrt_slice, tanh_slice, sin_slice, cos_slice, floor_slice, ceil_slice, trunc_slice, round_ties_even_slice, max_slice, min_slice, mul_add_slice, sum_slice, dot_slice}` | fn: unary `(&[f32], &mut [f32])`, binary `(&[f32], &[f32], &mut [f32])`, ternary `(&[f32], &[f32], &[f32], &mut [f32])`, `sum_slice(&[f32]) -> f32`, `dot_slice(&[f32], &[f32]) -> f32` | the same fifteen out-of-place slice forms and canonical reductions over `f32`, always available, with the same bit-identity guarantee |
 
 `trame::math` holds pure numeric functions: item-level code, not effects, each giving the same bits on
 every backend. A function is added there when a program needs it. Every program installs `trame::Alloc`

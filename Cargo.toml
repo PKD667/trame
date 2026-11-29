@@ -3,13 +3,14 @@ name = "trame"
 version = "0.1.0"
 edition = "2024"
 description = "One meaning for a program on every machine it runs on; INTERFACE.md is the contract."
+license = "MIT OR Apache-2.0"
 
 [lib]
 path = "src/lib.rs"
 
 [dependencies]
 bytemuck = { version = "1", features = ["derive", "min_const_generics"] }
-trame-macros = { path = "crates/macros" }
+trame-macros = { version = "0.1.0", path = "crates/macros" }
 # >>> backends:dependencies (generated from the descriptors of src/backends/*/backend.nix by `nix run .#manifest`)
 libc = { optional = true, version = "=0.2.191" }
 mpi = { optional = true, version = "=0.8.2" }
@@ -168,6 +169,16 @@ path = "lab/bench/fanin.rs"
 name = "bench_graph"
 path = "lab/bench/graph.rs"
 
+# One slow unit and the staleness it pushes onto the others (lab/stale/README.md). Written against
+# the interface only; not part of the conformance set.
+[[example]]
+name = "bench_slow_pipe"
+path = "lab/bench/slow_pipe.rs"
+
+[[example]]
+name = "bench_slow_iter"
+path = "lab/bench/slow_iter.rs"
+
 [[example]]
 name = "start_order"
 path = "check/programs/start_order.rs"
@@ -273,3 +284,9 @@ path = "check/programs/xhost_deadlock.rs"
 [[example]]
 name = "math_bench"
 path = "check/math/bench.rs"
+
+# `parallel!` dispatch and a hand-vectorized AVX2 kernel against the plain scalar fold (check/math/parallel_bench.rs):
+# timings, after a bit-equality check against the scalar reference.
+[[example]]
+name = "parallel_bench"
+path = "check/math/parallel_bench.rs"

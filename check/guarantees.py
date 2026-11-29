@@ -32,6 +32,7 @@ MARK_START = "<!-- guarantees:start -->"
 MARK_END = "<!-- guarantees:end -->"
 COLS = ("clause", "checked_by", "where", "not_checked")
 VOCAB = "check/vocabulary.tsv"  # read from the tree --root points at, so the check and the tree agree
+SKIP = "skip.txt"  # in the backend's directory: one program name, then a space and the reason
 
 
 def vocabulary(root):
@@ -120,6 +121,42 @@ def check_paths(root, name, row, errors):
             errors.append(f"{name} {row['clause']}: cited path not in the tree: {p}")
 
 
+def skips(root, name, errors):
+    """The programs a backend does not run (src/backends/<name>/skip.txt): {program: reason}. A name that
+    is not check/programs/<name>.rs, or a line without a reason, is an error: the file subtracts from the
+    programs the `programs` method claims, so both sides must name real programs and say why."""
+    path = os.path.join(backend_dir(root), name, SKIP)
+    if not os.path.isfile(path):
+        return {}
+    out = {}
+    for i, line in enumerate(open(path), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        prog, reason = parts[0], (parts[1].strip() if len(parts) > 1 else "")
+        if not reason:
+            errors.append(f"{name}/{SKIP}:{i}: {prog} names no reason: the reason is for the reader")
+        if not os.path.isfile(os.path.join(root, "check", "programs", prog + ".rs")):
+            errors.append(f"{name}/{SKIP}:{i}: {prog} is not check/programs/{prog}.rs")
+        out[prog] = reason
+    return out
+
+
+def check_skips(name, skip, methods, row, errors):
+    """A row that claims `programs` must cite a program the backend runs. If every `check/programs/<name>.rs`
+    its `where` cites is skipped in skip.txt, the claim rests on programs that never run: an error."""
+    if "programs" not in methods:
+        return
+    cited = [p for p in row["where"].split() if re.fullmatch(r"check/programs/[^/]+\.rs", p)]
+    skipped = [p for p in cited if os.path.basename(p)[: -3] in skip]
+    if cited and len(skipped) == len(cited):
+        errors.append(
+            f"{name} {row['clause']}: `programs` claimed but every program it cites is skipped in "
+            f"{name}/{SKIP}: {', '.join(os.path.basename(p)[: -3] for p in skipped)}"
+        )
+
+
 def check_rows(root, name, rows_, clause_ids, errors):
     ids = [r["clause"] for r in rows_]
     for cid in set(clause_ids) - set(ids):
@@ -155,17 +192,31 @@ def main():
         errors.append("CONTRACT.md states no clause: the extractor found nothing")
     data = {}
     # A backend with no tsv is an error already; its rows cannot be read.
+    pdir = os.path.join(args.root, "check", "programs")
+    all_programs = {f[:-3] for f in os.listdir(pdir) if f.endswith(".rs")} if os.path.isdir(pdir) else set()
     for name in [n for n in names if n not in missing]:
         data[name] = rows(args.root, name, errors)
+        skip = skips(args.root, name, errors)
         check_rows(args.root, name, data[name], clause_ids, errors)
-        for r in data[name]:
-            canonical_methods(r["checked_by"], errors, f"{name} {r['clause']}")
+        row_methods = [canonical_methods(r["checked_by"], errors, f"{name} {r['clause']}") for r in data[name]]
+        for r, methods in zip(data[name], row_methods):
+            check_skips(name, skip, methods, r, errors)
+        # A row may also claim `programs` on the bare directory, `check/programs`: then the programs it
+        # means are all of them, so a backend that skips every one claims a method that runs nothing.
+        if all_programs and skip.keys() >= all_programs and any("programs" in m for m in row_methods):
+            errors.append(
+                f"{name}: {SKIP} skips every program of check/programs, and a row claims `programs`: "
+                "the method would run nothing"
+            )
 
     for e in errors:
         print(e)
     if errors:
         sys.exit(1)
-    print(f"ok: {len(clause_ids)} clauses x {len(names)} backends; rows and paths verified; vocabulary ok")
+    print(
+        f"ok: {len(clause_ids)} clauses x {len(names)} backends; rows, paths, vocabulary and "
+        "skip.txt cross-checks verified"
+    )
 
 
 if __name__ == "__main__":

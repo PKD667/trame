@@ -18,7 +18,7 @@ flowchart TB
     tp["topology.rs<br/>Topology, Worker, Pool, End"]
     rn["run.rs<br/>Run, Outcome"]
     ti["time.rs<br/>now, Reading"]
-    pa["parallel.rs<br/>parallel!"]
+    pa["parallel/mod.rs<br/>parallel!"]
   end
   subgraph M["model"]
     sc["sched.rs<br/>Sched, choose, check"]
@@ -51,7 +51,7 @@ flowchart TB
 | `cells.rs` | the tags the running step owns, per thread |
 | `domain.rs` | the `Alloc` wrapper and arena mode |
 | `time.rs` | `now`, `Reading`, clock ids |
-| `parallel.rs` | the item fold behind `parallel!` |
+| `parallel/mod.rs` | the item fold behind `parallel!` |
 | `check.rs` | level markers the driver finds after monomorphization |
 | `backend.rs` | the trait `Backend`, the one seam to hardware |
 | `src/math/` | portable numeric functions |

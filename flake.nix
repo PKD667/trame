@@ -54,6 +54,7 @@
               ./check/programs
               ./check/rejections/cases
               ./check/proofs
+              ./docs/benchmarks
               ./tests
               ./lab.lock
               ./lab/latency/q.nix
@@ -100,6 +101,20 @@
         manifest = { type = "app"; program = "${pkgs.writeShellScript "manifest" "install -m644 ${manifest.generated} Cargo.toml && install -m644 ${manifest.analyzer} rust-analyzer.toml"}"; };
         # Every experiment of the suite, for every backend (nix/lab/suite.nix), one after another.
         suite = lab.suite.app;
+        # Re-measure bit-exact SIMD slice math and regenerate the R analysis + B&W SVG figures in docs/benchmarks/.
+        bench-simd = let
+          rPkg = pkgs.rWrapper.override { packages = [ pkgs.rPackages.svglite ]; };
+        in {
+          type = "app";
+          program = "${pkgs.writeShellScript "bench-simd" ''
+            set -euo pipefail
+            export PATH="${pkgs.lib.makeBinPath [ pkgs.cargo pkgs.rustc rPkg ]}:$PATH"
+            RUSTFLAGS="--cfg trame_checked" cargo run --release --no-default-features \
+              --features "${manifest.reference},lanes-avx2" --example math_bench -- \
+              --raw docs/benchmarks/data/math-simd.tsv "$@"
+            Rscript check/math/analyze.R --input docs/benchmarks/data/math-simd.tsv --out-dir docs/benchmarks
+          ''}";
+        };
       };
       devShells.${system} = shells.devShells;
     };

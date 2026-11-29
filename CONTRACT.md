@@ -43,8 +43,9 @@ wrong.
 
 ## Launch
 
-**L1 Refusal.** A launch is refused before any step starts, and on every process of the launch or
-on none.
+**L1 Refusal.** A launch is refused before any step starts, on every process of the launch or on
+none — except a route declared on one host and not on another (F3), which is refused on the
+declaring host alone.
 
 **L2 Agreement.** Every process of a launch runs the same plan. A launch whose processes were given
 different plans is refused.

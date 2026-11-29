@@ -256,21 +256,8 @@ def main() -> int:
     ]
 
     # ------------------------------------------------------------------ import edges
-    macro_root_names = set(
-        re.findall(r"pub use trame_macros::(?:\w+|\{[^}]*\})", code_of(repo / "src" / "lib.rs"))
-        and [n for group in re.findall(r"pub use trame_macros::(?:\w+|\{([^}]*)\})", code_of(repo / "src" / "lib.rs")) for n in group.split(",")]
-        + re.findall(r"pub use trame_macros::(\w+)", code_of(repo / "src" / "lib.rs"))
-    )
     # names the src root re-exports from the macros crate: entry points of `#[trame::...]`
     # and derive paths (`#[derive(crate::Object)]`), not module imports
-    macro_root_names = {n.strip() for n in re.findall(
-        r"pub use trame_macros::(?:[\w:]+|\{([^}]*)\})", code_of(repo / "src" / "lib.rs"))
-        if False}
-    for _found in [re.finditer(
-        r"pub use trame_macros::(?:(\w+)|\{([^}]*)\})",
-        re.sub(r"pub use trame_macros::\w+;", "", ""),
-    )]:
-        pass
     def _macro_names(root_code):
         names = set()
         for m in re.finditer(r"pub use trame_macros::(?:(\w+)|\{([^}]*)\})", root_code):

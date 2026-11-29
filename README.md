@@ -10,6 +10,10 @@ Trame states the graph. A program declares its workers, its message types and th
 send outside them. Compilation checks the code, the launch fixes the graph, and a backend produces no behaviour the
 contract forbids (CONTRACT.md).
 
+**Importing trame into your own program** — the manifest lines, the feature forwarding, the checker, the build and the
+run on one machine and across hosts — is in [docs/importing.md](docs/importing.md). Debugging a run that hangs or
+misbehaves is in [docs/debug.md](docs/debug.md).
+
 ## Example
 
 `examples/ring.rs`, quoted whole (`tests/readme.rs` fails if the two differ). Four workers pass a token around a ring for three rounds, and
@@ -170,17 +174,28 @@ and 5.4).
 ## Build and run: `trame`
 
     nix run .#trame -- backends
-    nix run .#trame -- build [--backend NAME] [--check] [cargo args]     # e.g. --example ping_pong
+    nix run .#trame -- build [--backend NAME] [--check] [--debug] [--debug-dump] [cargo args]   # e.g. --example ping_pong
     nix run .#trame -- run   [--backend NAME] [--split S] [--bind B] [--timeout T] [--out DIR] PROGRAM [-- args]
+    nix run .#trame -- debug <diagnose|stats|timeline> [ARGS...]                                 # a tool over a run's dump (docs/debug.md)
 
 `NAME` is a backend's directory under `src/backends/`; `trame backends` lists them, and `TRAME_BACKEND` names the
-default. The backend is chosen at build time, so `build` and `run` take the same `--backend`.
+default. The backend is chosen at build time, so `build` and `run` take the same `--backend`. `--debug` omits
+`--release`; `--debug-dump` compiles the debug dump in (docs/debug.md), and `trame debug <tool> [ARGS...]` runs one
+of that directory's tools (`diagnose`, `stats`, `timeline`) over a run's dump. External users: begin with
+[docs/importing.md](docs/importing.md), which walks a new program from `Cargo.toml` to its first run, and
+[docs/debug.md](docs/debug.md) for debugging a run that hangs or misbehaves.
 
 A program outside this repository selects the backend through its own `Cargo.toml`: declare a feature that forwards
 the dependency's, such as `x = ["trame/x"]` for a backend named `x`, and the documented `--features x` works;
-or pass `--features trame/<name>` to cargo directly. `--check` builds with the compile-time
-checker (`cargo trame`, on the driver's own pinned rustc). A backend that places ranks asks the program how many
-it needs, and the details are in `src/backends/README.md` (Build and run and Launch).
+or pass `--features trame/<name>` to cargo directly. A crate of its own builds in that backend's development
+shell, which is where a multi-process backend's C toolchain and bindgen live:
+
+    nix develop .#<backend>
+    RUSTFLAGS='--cfg trame_checked' cargo build --no-default-features --features <backend> --example ring
+
+`--check` builds with the compile-time checker (`cargo trame`, on the driver's own pinned rustc). A backend that
+places ranks asks the program how many it needs, and the details are in `src/backends/README.md` (Build and run
+and Launch).
 
 ## What is checked, and how
 
@@ -198,7 +213,8 @@ it needs, and the details are in `src/backends/README.md` (Build and run and Lau
 | guarantee rows | every clause of CONTRACT.md has a row for every backend, citing paths that exist | `check/guarantees.py` |
 | CI report | the page the CI builds at every run: the clause table per backend and the latency figures | `check/report.py` |
 | TLA+ models | the protocols of the backends that have models | `src/backends/<b>/proofs/README.md` |
-| `nix flake check` | builds the verdicts that must hold, and the three checks on the tree itself: `fmt`, `no-backend-names`, `manifest` | `lab/README.md`, Verdicts |
+| `nix flake check` | builds the verdicts that must hold, and the checks on the tree itself: `fmt`, `no-backend-names`, `manifest`, `debug-dump`, `simd-math` | `lab/README.md`, Verdicts |
+| SIMD math benchmarks | bit-exact `f64`/`f32` slice SIMD vs scalar, R bootstrap 95% CIs and Wilcoxon tests, pure B&W SVG figures | `docs/benchmarks/simd.md` |
 | lab experiments | `nix run .#<name>` runs real processes: the experiments of each backend, and the scale runs | `lab/README.md`, `src/backends/README.md` |
 
 `PROOFS.md` says, for each clause of `CONTRACT.md`, which of these checks it and where the check
@@ -223,6 +239,15 @@ stops.
 - Top level: `INTERFACE.md` (the behaviour), `CONTRACT.md` (what a backend keeps), `PROOFS.md` (how that is
   checked), `lib.rs` and the modules it names (the surface and the core), `flake.nix` (pinned inputs,
   builds, lab experiments). `target/` is build output.
+
+## SIMD math
+
+`trame::math::f32` and `trame::math::f64` provide bit-identical SIMD slice operations (`*_slice`, `sum_slice`,
+`dot_slice`) verified bit-for-bit against scalar on every build. Full R statistical analyses (paired Wilcoxon tests,
+95% bootstrap confidence intervals) and pure black-and-white figures live in [`docs/benchmarks/simd.md`](docs/benchmarks/simd.md),
+checked in CI by `nix build .#checks.x86_64-linux.simd-math` and refreshed by `nix run .#bench-simd`.
+
+![trame::math::f32 SIMD speedup](docs/benchmarks/figures/math-simd-speedup-f32.svg)
 
 ## Limits
 

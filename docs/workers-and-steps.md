@@ -19,6 +19,11 @@ the function.
 bit 63 is the pool (`sched::POOL`). The macro also implements `Plain` for the state, beside a
 function that requires `Plain` of each field at that field's span, so an error names the field.
 
+The macros enforce the implementation limits (INTERFACE.md, Section 8): a state has at most 63 fields
+and at most 64 steps, the stop step included; a step receives at most 16 message types; and a
+`.room` wait names one of a worker's first 64 routes. A state or a step past a limit is refused at
+the compile of the macro, with a message naming the limit.
+
 ```mermaid
 flowchart LR
   f["fn intake(ring: &mut Vec&lt;u32&gt;, tail: &u64)"] --> m["#[trame::step]"]

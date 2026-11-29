@@ -211,6 +211,40 @@ def main() -> None:
                "*Measured.* One dot per placement and size, at the median of the per-run medians; the bar is the",
                "minimum and maximum of those medians over the runs. From nixsci's latency table "
                f"(`lab/latency/analysis.py`) at `{args.commit}`.", ""]
+
+    simd_tsv = root / "docs" / "benchmarks" / "data" / "math-simd-summary.tsv"
+    if simd_tsv.is_file():
+        import shutil
+        md += [
+            "## SIMD math",
+            "",
+            "Bit-identical SIMD slice throughput (`trame::math::{f64,f32}::*_slice`) analyzed by `check/math/analyze.R`.",
+            "",
+        ]
+        for fig in ("math-simd-speedup-f64.svg", "math-simd-speedup-f32.svg", "math-simd-latency.svg"):
+            src_fig = root / "docs" / "benchmarks" / "figures" / fig
+            if src_fig.is_file():
+                shutil.copy2(src_fig, out / "figures" / fig)
+        md += [
+            "![trame::math::f64 SIMD speedup](figures/math-simd-speedup-f64.svg)",
+            "",
+            "![trame::math::f32 SIMD speedup](figures/math-simd-speedup-f32.svg)",
+            "",
+            "| dtype | function | scalar median ns/elem | SIMD median ns/elem | speedup [95% CI] |",
+            "| --- | --- | ---: | ---: | ---: |",
+        ]
+        s_lines = simd_tsv.read_text().splitlines()
+        s_head = s_lines[0].split("\t")
+        for line in s_lines[1:]:
+            if not line.strip():
+                continue
+            r = dict(zip(s_head, line.split("\t")))
+            md.append(
+                f"| {r['dtype']} | `{r['function']}` | {float(r['scalar_median_ns']):.3f} | "
+                f"{float(r['simd_median_ns']):.3f} | "
+                f"{float(r['speedup_median']):.2f}x [{float(r['speedup_ci_lo']):.2f}x, {float(r['speedup_ci_hi']):.2f}x] |"
+            )
+        md.append("")
     (out / "report.md").write_text("\n".join(md))
     print(f"wrote {out / 'report.md'} ({len(cs)} clauses, {len(names)} backends, {len(dirs)} analyses)")
 
