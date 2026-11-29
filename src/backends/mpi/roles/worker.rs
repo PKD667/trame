@@ -37,16 +37,19 @@ use crate::backends::mpi::{RouteId, Transport};
 
 /// The rank's transport lock (see the module comment). A step takes it through `xport_wait`, so the
 /// rank's `XPORT_WAITERS` count says when a step waits; only `idle`'s poll takes it uncounted, and
-/// then only with `try_lock` (never blocking a step).
+/// then only with `try_lock` (never blocking a step). `idle`'s entry lock — the `has_lanes` check
+/// before the poll loop, or the no-lanes futex sleep — is counted like a step's: while `idle`
+/// blocks on the entry it is a waiter, so it barges no step's wait (and in the no-lanes case there
+/// is no poll to barge).
 static XPORT: Mutex<()> = Mutex::new(());
 
 fn xport() -> MutexGuard<'static, ()> {
     XPORT.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The steps of this rank that wait for XPORT, counted from `xport_wait` until the lock is theirs:
-/// `idle` (which polls, and never blocks on the lock) stands down while the count is not 0, so a
-/// step's wait outranks every poll of the lanes (worker.rs `idle`).
+/// The steps of this rank that wait for XPORT, counted from `xport_wait` until the lock is theirs
+/// (`idle`'s entry counts too): `idle`'s poll, which never blocks on the lock, stands down while
+/// the count is not 0, so a step's wait outranks every poll of the lanes (worker.rs `idle`).
 static XPORT_WAITERS: AtomicU32 = AtomicU32::new(0);
 
 /// Lock XPORT as a step of a worker does, counted as a waiter until the lock is held. Between the
@@ -263,7 +266,9 @@ pub(crate) fn epoch() -> u64 {
 
 /// Sleep on the epoch `epoch` came from (see `epoch`). The narrowing is exact: the value was a u32.
 pub(crate) fn idle(epoch: u64) {
-    let x = xport();
+    // Counted, as a step's lock is: the entry can block (a sibling holding the lock for an effect,
+    // or for the no-lanes sleep), and an uncounted waiter is exactly the barging this module stops.
+    let x = xport_wait();
     let t = parts().0;
     if !t.has_lanes() {
         t.sleep(epoch as u32);
