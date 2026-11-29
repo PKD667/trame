@@ -49,6 +49,14 @@ pub enum What<'tcx> {
     /// type's impl of a core trait, a user impl item, drop glue or a shim. It does not carry trust, so
     /// its body is judged in full whatever reaches it (`trust.rs`).
     Own(Instance<'tcx>),
+    /// An edge to user code that must be judged at `Level::Item` regardless of caller level: the item
+    /// function `F` and key function `K` passed to `Effect::Parallel` (`dispatch`, `parallel`,
+    /// `parallel_positional`). Never carries trust (`trust.rs`).
+    Item(Instance<'tcx>),
+    /// `<Mk as trame::__rt::Kind>::fold` reached via `trame::__rt::dispatch`: judged in full at Step
+    /// and Worker levels (never carries trust), skipped at `Level::Item` where `dispatch` itself is
+    /// already refused.
+    ParallelFold(Instance<'tcx>),
     /// A call the driver could not resolve or read.
     Unresolved(String),
     /// A loop: a back-edge `header <- body`. `counted` is the spec's Definition (Counted loop).
@@ -70,41 +78,65 @@ impl<'tcx> Scan<'tcx> {
     /// Callees the driver reads itself: the edges of the call graph, trusting or not.
     pub fn edges(&self) -> impl Iterator<Item = (Instance<'tcx>, Span)> + '_ {
         self.sites.iter().filter_map(|s| match s.what {
-            What::Edge(inst) | What::Own(inst) => Some((inst, s.span)),
+            What::Edge(inst) | What::Own(inst) | What::Item(inst) | What::ParallelFold(inst) => Some((inst, s.span)),
             _ => None,
         })
     }
 
-    /// The edges to the program's own code (`What::Own`).
+    /// Callees with edge kind `(inst, span, force_item, skip_at_item)`.
+    pub fn edges_with_item(&self) -> impl Iterator<Item = (Instance<'tcx>, Span, bool, bool)> + '_ {
+        self.sites.iter().filter_map(|s| match s.what {
+            What::Edge(inst) | What::Own(inst) => Some((inst, s.span, false, false)),
+            What::Item(inst) => Some((inst, s.span, true, false)),
+            What::ParallelFold(inst) => Some((inst, s.span, false, true)),
+            _ => None,
+        })
+    }
+
+    /// The edges to the program's own code (`What::Own`, `What::Item`, `What::ParallelFold`).
     pub fn own_edges(&self) -> impl Iterator<Item = Instance<'tcx>> + '_ {
         self.sites.iter().filter_map(|s| match s.what {
-            What::Own(inst) => Some(inst),
+            What::Own(inst) | What::Item(inst) | What::ParallelFold(inst) => Some(inst),
             _ => None,
         })
     }
 }
 
-/// The impls of core, alloc and std traits, by the user ADT they are for (through references).
-/// Core and alloc name only their own traits, so a user type's code runs inside them only through
-/// these impls (plus closures, fn items and trait objects, which `reach` follows).
+/// The impls of core, alloc and std traits in the program's crate, by the user ADT they are for
+/// (through references), and — the rest of them — by trait. Core and alloc name only their own
+/// traits, so a user type's code runs inside them only through these impls (plus closures, fn items
+/// and trait objects, which `reach` follows).
 pub struct Impls {
     by_adt: FxHashMap<DefId, Vec<DefId>>,
+    /// The program's impls whose self type is not a user ADT, by trait: a blanket `impl<T: B> Core
+    /// for T` names no ADT, so core code that requires `Core` may call it on any type that meets
+    /// `B` (`blanket_edges`). Coherence keeps these local: a foreign trait on a foreign type is
+    /// refused, so a program's impl of a core trait is either for a user ADT or a blanket one.
+    blanket: FxHashMap<DefId, Vec<DefId>>,
     iterator: Option<DefId>,
 }
 
 pub fn core_impls(tcx: TyCtxt<'_>) -> Impls {
     let mut by_adt: FxHashMap<DefId, Vec<DefId>> = FxHashMap::default();
+    let mut blanket: FxHashMap<DefId, Vec<DefId>> = FxHashMap::default();
     for tr in tcx.all_traits_including_private() {
         if !is_std(tcx, tr) {
             continue;
         }
-        for imp in tcx.trait_impls_of(tr).non_blanket_impls().values().flatten() {
-            if let ty::Adt(adt, _) = tcx.type_of(*imp).skip_binder().peel_refs().kind() {
-                by_adt.entry(adt.did()).or_default().push(*imp);
+        for imp in tcx.all_impls(tr) {
+            match tcx.type_of(imp).skip_binder().peel_refs().kind() {
+                ty::Adt(adt, _) => {
+                    by_adt.entry(adt.did()).or_default().push(imp);
+                }
+                // A blanket or non-ADT self type is only the program's own when the program wrote it.
+                _ if imp.is_local() => {
+                    blanket.entry(tr).or_default().push(imp);
+                }
+                _ => {}
             }
         }
     }
-    Impls { by_adt, iterator: tcx.lang_items().iterator_trait() }
+    Impls { by_adt, blanket, iterator: tcx.lang_items().iterator_trait() }
 }
 
 /// The traits in `roots` and all their supertraits.
@@ -169,6 +201,9 @@ fn unify<'tcx>(tcx: TyCtxt<'tcx>, pat: Ty<'tcx>, t: Ty<'tcx>, out: &mut [Option<
             p.len() == c.len() && p.iter().zip(c.iter()).all(|(x, y)| unify(tcx, x, y, out))
         }
         (ty::Slice(p), ty::Slice(c)) | (ty::Array(p, _), ty::Array(c, _)) => unify(tcx, *p, *c, out),
+        // A trait object's region is not part of what the impl is for: `impl Display for dyn Local`
+        // applies to `dyn Local + 'erased` as much as to any other region.
+        (ty::Dynamic(p1, _), ty::Dynamic(p2, _)) => p1 == p2,
         _ => pat == t,
     }
 }
@@ -362,6 +397,88 @@ impl<'a, 'tcx> Scanner<'a, 'tcx> {
         }
     }
 
+    /// Every edge pushed since `mark` is an edge to user code judged at `Level::Item` (`What::Item`).
+    fn item_since(&mut self, mark: usize) {
+        for s in &mut self.scan.sites[mark..] {
+            if let What::Edge(inst) | What::Own(inst) = s.what {
+                s.what = What::Item(inst);
+            }
+        }
+    }
+
+    /// Walk the user-supplied arguments of `Effect::Parallel` (`dispatch`, `parallel`,
+    /// `parallel_positional`): `<Mk as Kind>::fold` is judged in full (`What::Own`) so a forged
+    /// `Kind` impl cannot smuggle `std`, allocation, loops, or Host effects into a checked step;
+    /// `K` (the key function/closure) and `F` (the item function/closure) are judged at
+    /// `Level::Item` (`What::Item`) so neither can perform any effect (`INTERFACE.md`, 5.4).
+    fn parallel_edges(&mut self, def: DefId, args: GenericArgsRef<'tcx>, path: &str, span: Span) {
+        let tcx = self.tcx;
+        let traits = self.callable_traits(def);
+        let mut item_tys: Vec<Ty<'tcx>> = Vec::new();
+        match path {
+            "trame::__rt::dispatch" => {
+                // Signature: dispatch<Mk: Kind, S, C, F: Fn(&Mk::Input, &mut S, &C)>
+                let fold_def = tcx
+                    .predicates_of(def)
+                    .instantiate_identity(tcx)
+                    .predicates
+                    .iter()
+                    .filter_map(|c| c.as_trait_clause().map(|t| t.skip_binder().def_id()))
+                    .find_map(|tr| {
+                        tcx.associated_item_def_ids(tr).iter().copied().find(|&item| {
+                            tcx.def_kind(item) == rustc_hir::def::DefKind::AssocFn
+                                && tcx.item_name(item).as_str() == "fold"
+                        })
+                    });
+                match fold_def {
+                    Some(fd) => match ty::Instance::try_resolve(tcx, TypingEnv::fully_monomorphized(), fd, args) {
+                        Ok(Some(inst)) => self.push(span, What::ParallelFold(inst)),
+                        _ => self.push(span, What::Unresolved(format!("cannot resolve Kind::fold for {path}"))),
+                    },
+                    None => {
+                        self.push(span, What::Unresolved(format!("cannot find Kind::fold trait method for {path}")))
+                    }
+                }
+                if args.len() > 3
+                    && let GenericArgKind::Type(f_ty) = args[3].kind()
+                {
+                    item_tys.push(f_ty);
+                }
+            }
+            "trame::__rt::parallel" => {
+                // Signature: parallel<I, S, C, K: Fn(&I) -> usize, F: Fn(&I, &mut S, &C)>
+                for idx in [3usize, 4usize] {
+                    if args.len() > idx
+                        && let GenericArgKind::Type(ty) = args[idx].kind()
+                    {
+                        item_tys.push(ty);
+                    }
+                }
+            }
+            "trame::__rt::parallel_positional" => {
+                // Signature: parallel_positional<I, S, C, F: Fn(&I, &mut S, &C)>
+                if args.len() > 3
+                    && let GenericArgKind::Type(f_ty) = args[3].kind()
+                {
+                    item_tys.push(f_ty);
+                }
+            }
+            _ => {}
+        }
+        for ty in &item_tys {
+            match ty.peel_refs().kind() {
+                ty::FnPtr(..) => self.push(span, What::Indirect(format!("function pointer passed to {path}"))),
+                ty::Dynamic(..) => self.push(span, What::Indirect(format!("trait object passed to {path}"))),
+                _ => {}
+            }
+        }
+        if !item_tys.is_empty() {
+            let mark = self.scan.sites.len();
+            self.reach_types(item_tys, span, &traits);
+            self.item_since(mark);
+        }
+    }
+
     /// The paths the lists match for a core or alloc callee: its shape key, and its definition path.
     /// A default method of a core trait, on a user type, is matched by its trait path as well: its body is
     /// core's, and the user code it calls is reached through `reach`. A user `Iterator` is refused by
@@ -435,6 +552,7 @@ impl<'a, 'tcx> Scanner<'a, 'tcx> {
                     self.impl_edges(t, did, span, traits);
                 }
             }
+            self.blanket_edges(t, span, traits);
         }
     }
 
@@ -480,6 +598,64 @@ impl<'a, 'tcx> Scanner<'a, 'tcx> {
         }
     }
 
+    /// The program's impls of core traits whose self type is not a user ADT (`Impls::blanket`): a
+    /// blanket `impl<T: B> Core for T` is called by any core code that requires `Core` on a type
+    /// that meets `B`, and no ADT key names it. An impl is read only when trait resolution picks it
+    /// for this type (`Instance::try_resolve` on one of its methods, which evaluates the impl's own
+    /// bounds): a blanket impl whose bound the type does not meet is not an edge, and a more
+    /// specific impl — the program's, or core's — is judged as it is reached.
+    fn blanket_edges(&mut self, t: Ty<'tcx>, span: Span, traits: &FxHashSet<DefId>) {
+        let tcx = self.tcx;
+        for (tr, imps) in &self.impls.blanket {
+            if !traits.contains(tr) {
+                continue;
+            }
+            for imp in imps {
+                let args = match impl_args(tcx, *imp, t) {
+                    Ok(Some(args)) => args,
+                    Ok(None) => continue,
+                    Err(msg) => {
+                        self.push(span, What::Unresolved(msg));
+                        continue;
+                    }
+                };
+                // A method without parameters of its own to resolve the impl by: the probe a blanket
+                // impl always has, since its methods are written like any other trait method's.
+                let probe = tcx.associated_item_def_ids(*imp).iter().copied().find(|d| {
+                    tcx.def_kind(*d) == rustc_hir::def::DefKind::AssocFn && tcx.generics_of(*d).own_params.is_empty()
+                });
+                let Some(probe) = probe else { continue };
+                match ty::Instance::try_resolve(tcx, TypingEnv::fully_monomorphized(), probe, args) {
+                    Ok(Some(resolved)) => match resolved.def {
+                        ty::InstanceKind::Item(d) if tcx.impl_of_assoc(d) == Some(*imp) => {}
+                        _ => continue,
+                    },
+                    Ok(None) => continue,
+                    Err(_) => {
+                        self.push(span, What::Unresolved(format!("cannot resolve {}", canon(tcx, probe))));
+                        continue;
+                    }
+                }
+                for item in tcx.associated_item_def_ids(*imp) {
+                    if tcx.def_kind(*item) != rustc_hir::def::DefKind::AssocFn {
+                        continue;
+                    }
+                    if tcx.generics_of(*item).own_params.is_empty() {
+                        self.push(span, What::Edge(Instance::new_raw(*item, args)));
+                    } else {
+                        self.push(
+                            span,
+                            What::Unresolved(format!(
+                                "`{}` has its own generics; the driver cannot read it",
+                                canon(tcx, *item)
+                            )),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// An impl item (an explicit `impl` method, not a trait's default body) whose self type is the
     /// program's: the program wrote the code, whichever trait or crate called it.
     fn is_user_impl_item(&self, callee: Instance<'tcx>) -> bool {
@@ -515,7 +691,11 @@ impl<'a, 'tcx> Scanner<'a, 'tcx> {
             return self.push(span, What::Std(path));
         }
         if let Some(effect) = super::effect_of(&path) {
-            return self.push(span, What::Effect(effect, path));
+            self.push(span, What::Effect(effect, path.clone()));
+            if effect == Effect::Parallel {
+                self.parallel_edges(def, args, &path, span);
+            }
+            return;
         }
         match ty::Instance::try_resolve(tcx, TypingEnv::fully_monomorphized(), def, args) {
             Err(_) => self.push(span, What::Unresolved(format!("cannot resolve {path}"))),

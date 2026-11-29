@@ -16,13 +16,18 @@ const A_C: &str = include_str!("../../lists/A_C.txt");
 const A_W: &str = include_str!("../../lists/A_W.txt");
 const CERTIFIED: &str = include_str!("../../lists/certified.txt");
 
-/// One effect of INTERFACE.md's Sigma sets.
+/// One effect of INTERFACE.md's Sigma sets (crates/driver/lists/effects.txt says which paths name it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Effect {
     Send,
     Recv,
+    Me,
     Now,
     Parallel,
+    /// A host query (`trame::io::host`, `trame::system::info`, ...): Sigma_C reads it, Sigma_I does not.
+    Query,
+    /// A host effect (`peer_send`, `Topology::new`, `Run::wait`, ...): only Sigma_W performs it.
+    Host,
 }
 
 impl Effect {
@@ -30,8 +35,11 @@ impl Effect {
         Some(match name {
             "send" => Effect::Send,
             "recv" => Effect::Recv,
+            "me" => Effect::Me,
             "now" => Effect::Now,
             "parallel" => Effect::Parallel,
+            "query" => Effect::Query,
+            "host" => Effect::Host,
             _ => return None,
         })
     }
@@ -40,8 +48,19 @@ impl Effect {
     pub fn allowed_at(self, level: Level) -> bool {
         match level {
             Level::Item => false,
-            Level::Step => matches!(self, Effect::Send | Effect::Recv | Effect::Now | Effect::Parallel),
+            Level::Step => self != Effect::Host,
             Level::Worker => true,
+        }
+    }
+
+    /// Why a step may not perform this effect, for the message. Only `Effect::Host` is refused at
+    /// Step; the fallback names what Sigma_C does hold, should an effect be added that is.
+    pub fn refused_at_step(self) -> &'static str {
+        match self {
+            Effect::Host => {
+                "steps perform no host effects: the peer channel, the topology and the run belong to a leader, a builder or an edit"
+            }
+            _ => "steps perform only send, recv, me, now, parallel and the host queries",
         }
     }
 }

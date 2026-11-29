@@ -16,9 +16,9 @@ Refused: `forget_item` [allow-list].
 
 Accepted: `bool_then_step_ok`, `swap_item_ok`, `trait_default_user_item_ok`.
 
-## checked (3)
+## checked (4)
 
-Refused: `parallel_no_cfg` [error], `state_no_cfg` [error].
+Refused: `parallel_no_cfg` [error], `positional_item_shape` [error], `state_no_cfg` [error].
 
 Accepted: `cfg_passed_ok`.
 
@@ -40,11 +40,11 @@ Refused: `box_drop_std_step` [allocation,std], `box_drop_unsafe_step` [allocatio
 
 Accepted: `take_put_back_step_ok`.
 
-## effects (11)
+## effects (17)
 
-Refused: `now_item` [effects], `parallel_item` [effects], `recv_item` [effects], `send_item` [effects], `strictest_level_item` [allocation].
+Refused: `me_in_item` [effects], `now_item` [effects], `parallel_item` [effects], `parallel_positional_item` [effects], `peer_wait_in_step` [effects], `recv_item` [effects], `send_item` [effects], `share_in_step` [effects], `strictest_level_item` [allocation].
 
-Accepted: `now_step_ok`, `parallel_step_ok`, `send_item_worker_ok`, `send_step_ok`, `step_mixed_ok`, `strictest_level_worker_ok`.
+Accepted: `me_in_step_ok`, `now_step_ok`, `parallel_positional_step_ok`, `parallel_step_ok`, `send_item_worker_ok`, `send_step_ok`, `step_mixed_ok`, `strictest_level_worker_ok`.
 
 ## ffi (4)
 
@@ -102,9 +102,9 @@ Refused: `mut_step` [static,unsafe], `read_item` [static], `read_step` [static],
 
 Accepted: `read_step_ok`, `read_worker_ok`.
 
-## std (18)
+## std (19)
 
-Refused: `abort_item` [std], `drop_glue_item` [std], `foreach_step` [std], `foreach_worker` [std], `println_item` [std], `println_step` [std], `println_worker` [std], `thread_spawn_item` [allocation,std], `thread_spawn_step` [std], `thread_spawn_worker` [std].
+Refused: `abort_item` [std], `blanket_display_step` [std], `drop_glue_item` [std], `foreach_step` [std], `foreach_worker` [std], `println_item` [std], `println_step` [std], `println_worker` [std], `thread_spawn_item` [allocation,std], `thread_spawn_step` [std], `thread_spawn_worker` [std].
 
 Accepted: `foreach_worker_ok`, `option_expect_step_ok`, `panic_const_step_ok`, `panic_fmt_a_generic_fn_step_ok`, `panic_fmt_b_method_step_ok`, `panic_fmt_c_u64_after_send_step_ok`, `panic_fmt_d_method_u64_step_ok`, `panic_fmt_step_ok`.
 

@@ -124,27 +124,39 @@ pub fn run(tcx: TyCtxt<'_>) -> usize {
         }
     }
 
-    // Levels: each function gets the strictest level that reaches it. Item roots are explored
-    // first, so the set of nodes already assigned is closed under successors at every stage.
+    // Levels: each function gets the strictest level that reaches it. Edges marked `What::Item`
+    // (key and item callables passed to `Effect::Parallel`) drop to `Level::Item` and propagate
+    // monotonically to their transitive callees.
     let mut level: FxHashMap<Instance<'_>, Level> = FxHashMap::default();
     let mut parent: FxHashMap<Instance<'_>, Option<Instance<'_>>> = FxHashMap::default();
     let mut scans: FxHashMap<Instance<'_>, Scan<'_>> = FxHashMap::default();
     let mut order: Vec<Instance<'_>> = Vec::new();
+    let mut queue: VecDeque<(Level, Instance<'_>, Option<Instance<'_>>)> = VecDeque::new();
     for lv in [Level::Item, Level::Step, Level::Worker] {
-        let mut queue: VecDeque<(Instance<'_>, Option<Instance<'_>>)> =
-            roots.iter().filter(|(l, _, _)| *l == lv).map(|(_, _, t)| (*t, None)).collect();
-        while let Some((n, p)) = queue.pop_front() {
-            if level.contains_key(&n) {
+        for (l, _, t) in &roots {
+            if *l == lv {
+                queue.push_back((lv, *t, None));
+            }
+        }
+    }
+    while let Some((lv, n, p)) = queue.pop_front() {
+        if level.get(&n).is_some_and(|&cur| cur <= lv) {
+            continue;
+        }
+        let first = !level.contains_key(&n);
+        level.insert(n, lv);
+        parent.insert(n, p);
+        if first {
+            order.push(n);
+        }
+        scans.entry(n).or_insert_with(|| scan::scan(tcx, n, &impls));
+        for (callee, _, force_item, skip_at_item) in scans[&n].edges_with_item() {
+            if skip_at_item && lv == Level::Item {
                 continue;
             }
-            level.insert(n, lv);
-            parent.insert(n, p);
-            order.push(n);
-            scans.entry(n).or_insert_with(|| scan::scan(tcx, n, &impls));
-            for (callee, _) in scans[&n].edges() {
-                if !level.contains_key(&callee) {
-                    queue.push_back((callee, Some(n)));
-                }
+            let next_lv = if force_item { Level::Item } else { lv };
+            if !level.get(&callee).is_some_and(|&cur| cur <= next_lv) {
+                queue.push_back((next_lv, callee, Some(n)));
             }
         }
     }
@@ -199,7 +211,7 @@ fn recursion<'tcx>(
     state.insert(n, 1);
     stack.push(n);
     for (m, span) in scans[&n].edges() {
-        if level.get(&m) == Some(&Level::Worker) {
+        if !scans.contains_key(&m) || level.get(&m) == Some(&Level::Worker) {
             continue;
         }
         match state.get(&m).copied() {
@@ -263,7 +275,8 @@ fn judge(lists: &Lists, level: Level, site: &scan::Site<'_>, trusted: bool) -> O
             } else if level == Level::Item {
                 Some(("effects", format!("{subj} calls {p}: items perform no effects (INTERFACE.md, Requirement (Item))")))
             } else {
-                Some(("effects", format!("{subj} calls {p}: steps perform only send, recv, now and parallel (INTERFACE.md, Requirement (Step))")))
+                // Only Effect::Host is refused at Step (lists.rs, allowed_at).
+                Some(("effects", format!("{subj} calls {p}: {} (INTERFACE.md, Requirement (Step))", e.refused_at_step())))
             }
         }
         What::Core { key, names, alloc } => match lists.verdict(level, names) {
@@ -295,7 +308,7 @@ fn judge(lists: &Lists, level: Level, site: &scan::Site<'_>, trusted: bool) -> O
                 Some(("counted-loop", format!("{subj} has a loop that is not counted: {reason} (INTERFACE.md, Definition (Counted loop))")))
             }
         }
-        What::Edge(_) | What::Own(_) => None,
+        What::Edge(_) | What::Own(_) | What::Item(_) | What::ParallelFold(_) => None,
     }
 }
 

@@ -1,9 +1,41 @@
 # Trame effects, by the canonical definition path the driver sees (one per line: `<effect> <path>`).
-# Sigma_I = {} ; Sigma_C = Sigma_W = {send, recv, now, parallel}.
-# Paths of the surface in lib.rs (io.rs, time.rs, parallel.rs). An effect whose path changes is not
-# matched here; its body is then read like any other function, so a body without effects passes
-# silently. Renames must be made in this file in the same change as the surface.
+# Sigma_I = {} ; Sigma_C = Sigma_W = {send, recv, me, now, parallel} (INTERFACE.md, Section 1). Beyond
+# Sigma_C, Sigma_W holds the host effects; the queries (Section 6) are readable in a step too, but
+# nowhere stricter:
+#   me     trame::io::me: Step and Worker.
+#   query  host, hosts, workers, system::info, system::left: Step and Worker.
+#   host   is_leader, peer_wait, peer_send, peer_recv, share, Topology::new, Topology::launch,
+#          Run::*: Worker only (a leader's, a builder's or an edit's).
+# Paths of the surface in lib.rs (io.rs, time.rs, parallel.rs, object.rs, topology.rs, run.rs,
+# system.rs). An effect whose path changes is not matched here; its body is then read like any other
+# function, so a body without effects passes silently. Renames must be made in this file in the same
+# change as the surface.
 send trame::io::send
 recv trame::io::recv
+me trame::io::me
 now trame::time::now
 parallel trame::__rt::parallel
+parallel trame::__rt::parallel_positional
+parallel trame::__rt::dispatch
+# Queries: a step may read where it is and what the system gives it; an item may read nothing.
+query trame::io::host
+query trame::io::hosts
+query trame::io::workers
+query trame::system::info
+query trame::system::left
+# Host effects: only a leader, a builder or an edit performs them.
+host trame::io::is_leader
+host trame::io::peer_wait
+host trame::object::peer_send
+host trame::object::peer_recv
+host trame::object::share
+host trame::topology::Topology::new
+host trame::topology::Topology::launch
+host trame::run::Run::send
+host trame::run::Run::recv
+host trame::run::Run::wait
+host trame::run::Run::edit
+host trame::run::Run::stop
+host trame::run::Run::join
+host trame::run::Run::leader_send
+host trame::run::Run::leader_recv

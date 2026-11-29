@@ -22,11 +22,15 @@ pub fn judged_in_full<'tcx>(
     let mut judged = FxHashSet::default();
     let mut work = Vec::new();
     for n in roots.iter().copied().chain(scans.values().flat_map(|s| s.own_edges())) {
-        mark(tcx, n, &mut judged, &mut work);
+        if scans.contains_key(&n) {
+            mark(tcx, n, &mut judged, &mut work);
+        }
     }
     while let Some(n) = work.pop() {
         for (callee, _) in scans[&n].edges() {
-            mark(tcx, callee, &mut judged, &mut work);
+            if scans.contains_key(&callee) {
+                mark(tcx, callee, &mut judged, &mut work);
+            }
         }
     }
     judged
