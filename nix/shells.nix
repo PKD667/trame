@@ -4,7 +4,9 @@ let
   inherit (tree) lib descriptors;
   base = [ pkgs.rustc pkgs.cargo pkgs.clippy pkgs.rustfmt ];
   backendShell = name: d: pkgs.mkShell {
-    packages = base ++ d.packages ++ d.launchRuntime;
+    # python3: check/programs/run.sh judges each run with lab/lib/r1.py, which not every descriptor's
+    # launchRuntime carries (seq's does not).
+    packages = base ++ [ pkgs.python3 ] ++ d.packages ++ d.launchRuntime;
     shellHook = builtins.concatStringsSep "\n" (
       [ "export TRAME_BACKEND=${name}" ] ++ lib.mapAttrsToList (k: val: "export ${k}=${val}") d.env
     );

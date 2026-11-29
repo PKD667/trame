@@ -15,7 +15,7 @@ v.check {
   model = "one patch at a time, applied to the seq backend of the checked build (--cfg trame_checked). A kill is a program's stdout differing, exit non-zero, or a step limit of ${limit} steps. It shows the catalogue detects these violations in these programs, not that the programs cover every rule";
   subject = trameSrc;
   checker = pkgs.cargo;
-  runtime = [ pkgs.rustc pkgs.gcc pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.git pkgs.diffutils pkgs.bash pkgs.findutils ];
+  runtime = [ pkgs.rustc pkgs.gcc pkgs.coreutils pkgs.gnugrep pkgs.gnused pkgs.gawk pkgs.git pkgs.diffutils pkgs.bash pkgs.findutils pkgs.python3 ];
   scope = {
     mutants = builtins.length patches;
     skipped = builtins.length skips;
@@ -41,19 +41,17 @@ v.check {
       else
         verdict=survived
         for p in ${lib.concatStringsSep " " programs}; do
-          rc=0; bad=""; run="$TMPDIR/$id.$p"; panic=""; progdir="$TMPDIR/src/check/programs"
+          rc=0; run="$TMPDIR/$id.$p"; panic=""; progdir="$TMPDIR/src/check/programs"
           [ -f "$progdir/$p.panics" ] && panic="$(cat "$progdir/$p.panics")"
           ${launch}/bin/launch --timeout 60 --out "$run" -- "$TMPDIR/target/debug/examples/$p" > /dev/null 2> "$run.launch" || rc=$?
-          got="$(cat "$run/host0.out" 2>/dev/null)"; err="$run/host0.err"
-          # As check/programs/run.sh: a .panics program must exit non-zero with its panic line; any other exits 0.
-          if [ -n "$panic" ]; then { [ "$rc" -eq 0 ] || ! grep -F -x -q -- "$panic" "$err"; } && bad=1
-          elif [ "$rc" -ne 0 ]; then bad=1; fi
-          # As check/programs/run.sh: stdout is compared when <name>.expected exists; a program with no .expected must panic.
-          if [ -f "$progdir/$p.expected" ]; then
-            if ! diff -q "$progdir/$p.expected" <(if [ -n "$got" ]; then echo "$got"; fi) >/dev/null 2>&1; then bad=1; fi
-          elif [ -z "$panic" ]; then bad=1; fi
-          if [ -n "$bad" ]; then
-            verdict=killed; why="program $p: exit $rc, stdout differs or step limit"; break
+          # The one judge of a run (lab/lib/r1.py, CONTRACT.md R1), as check/programs/run.sh: a .panics program
+          # must exit non-zero with its panic line on some host's stderr; any other exits 0; stdout against
+          # .expected when it exists. Any verdict but ok kills the mutant.
+          panicArgs=""; [ -n "$panic" ] && panicArgs="--panics $progdir/$p.panics"
+          expArgs=""; [ -f "$progdir/$p.expected" ] && expArgs="--expected $progdir/$p.expected --mode each"
+          v="$(python3 ${../../../lab/lib/r1.py} --rc "$rc" --run "$run" --hosts 1 $panicArgs $expArgs)"
+          if [ "$v" != ok ]; then
+            verdict=killed; why="program $p: $v (exit $rc)"; break
           fi
         done
       fi

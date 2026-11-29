@@ -159,7 +159,16 @@ fn main() {
     println!("outcomes: {outcomes:?}");
     // The bucket the .expected files pin: a starved run misses it (see the header comment).
     let secs = started.elapsed().as_secs();
-    println!("end {}", if secs < 1 { "<1s" } else if secs < 10 { "<10s" } else { ">=10s" });
+    println!(
+        "end {}",
+        if secs < 1 {
+            "<1s"
+        } else if secs < 10 {
+            "<10s"
+        } else {
+            ">=10s"
+        }
+    );
 }
 
 /// Every trame program installs trame's allocator wrapper (domain.rs): a launch refuses otherwise.

@@ -1,12 +1,10 @@
-"""The rule that judges a program run against its .expected output, as check/programs/run.sh does.
+"""The lab's side of the one judge of a program run: the rule itself is lab/lib/r1.py (CONTRACT.md R1), shared
+with nix/validate.nix, the backends' validate-mutants.nix and check/programs/run.sh. This module adapts it to
+a launch.Run (lab/lib/launch.py), whose stdout and stderrs the runners hold in memory, and reads the programs'
+.panic and .expected files for the runners. Used by programs/run.py and mutants/run.py.
 
-Environment (set by the closure): PROGRAMS (the program binaries), PANICS (optional: the directory of <program>.panics
-files, the programs that must panic). A run is judged one of
-  ok       exit 0 and stdout equal to the expected text
-  diff     exit 0, other stdout
-  exit     nonzero exit status (a program with a .panics file: zero status, or no panic line on stderr)
-  timeout  the timeout ended it
-Used by programs/run.py and mutants/run.py: one rule for both.
+Environment (set by the closure): PROGRAMS (the program binaries), PANICS (optional: the directory of
+<program>.panics files, the programs that must panic).
 """
 
 from __future__ import annotations
@@ -15,6 +13,11 @@ import os
 from pathlib import Path
 
 import launch
+import r1
+
+normalise = r1.normalise
+expected_for = r1.expected_for
+read_expected = r1.read_expected
 
 
 def programs() -> list[str]:
@@ -30,46 +33,7 @@ def panic_line(name: str) -> str | None:
     return path.read_text().rstrip("\n") if path.exists() else None
 
 
-def read_expected(directory: Path, name: str, panic: str | None) -> str | None:
-    """<name>.expected as text. A program that must panic may have none (leader_panics): None then."""
-    path = directory / f"{name}.expected"
-    if path.exists():
-        return path.read_text()
-    if panic is None:
-        raise SystemExit(f"{name}: no {name}.expected, and no {name}.panics")
-    return None
-
-
-def normalise(stdout: str) -> str:
-    """The text that is compared: trailing newlines dropped, one newline per line."""
-    text = stdout.rstrip("\n")
-    return text + "\n" if text else ""
-
-
 def judge(res: launch.Run, got: str, expected: str | None, panic: str | None) -> str:
-    """The verdict of one run, as check/programs/run.sh: ok, diff, exit or timeout (the module docstring)."""
-    if res.timed_out:
-        return "timeout"
-    if panic is not None:
-        # A program that must panic: non-zero status, and the panic line on stderr. Its stdout is judged
-        # only when it has an .expected file.
-        if res.rc == 0 or panic not in res.stderr.split("\n"):
-            return "exit"
-        return "ok" if expected is None or got == expected else "diff"
-    if res.rc != 0:
-        return "exit"
-    return "ok" if got == expected else "diff"
-
-
-def expected_for(directory: Path, name: str, hosts: int, panic: str | None) -> tuple[str, str | None] | None:
-    """How a program is judged on `hosts` hosts: ("each", text) compares every host with text,
-    ("all", text) the hosts' outputs one after the other. None: the program is written for another count."""
-    if hosts > 1:
-        exact = directory / f"{name}.h{hosts}.expected"
-        if exact.exists():
-            return ("all", exact.read_text())
-        if any(directory.glob(f"{name}.h*.expected")):
-            return None
-    elif any(directory.glob(f"{name}.h*.expected")) and not (directory / f"{name}.expected").exists():
-        return None
-    return ("each", read_expected(directory, name, panic))
+    """The verdict of one run: r1.judge's (ok, diff, exit, timeout), on the run's own hosts' stderr. The launch's
+    own stderr is not a host's: a panic line there is not the program's."""
+    return r1.judge(res.rc, [got], res.errs, expected, panic)

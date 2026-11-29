@@ -26,7 +26,7 @@ let
     model = "the ${name} backend's launch, one host per program, the checked build (--cfg trame_checked). Not another backend (lab: programs-<backend>), not a split, not timing";
     subject = b.bins;
     checker = pkgs.diffutils;
-    runtime = [ pkgs.coreutils pkgs.gnugrep ];
+    runtime = [ pkgs.coreutils pkgs.gnugrep pkgs.python3 ];
     scope = { programs = builtins.length b.programs; runs = 1; backend = name; wall_guard_s = 120; };
     command = ''
       mkdir -p $out/counterexamples
@@ -36,16 +36,24 @@ let
         rc=0; panic=""; [ -f "${panicsDir}/$p.panics" ] && panic="$(cat "${panicsDir}/$p.panics")"
         d="$TMPDIR/$p"
         ${b.launch}/bin/launch --timeout 120 --out "$d" -- "$subject/programs/$p" > /dev/null 2> "$TMPDIR/$p.launch" || rc=$?
-        got="$(cat "$d/host0.out" 2>/dev/null)"; err="$d/host0.err"; [ -f "$err" ] || err="$TMPDIR/$p.launch"
-        if [ "$rc" -eq 124 ]; then why="timeout after 120 s"
-        elif [ -n "$panic" ] && { [ "$rc" -eq 0 ] || ! grep -F -x -q -- "$panic" "$err"; }; then why="no panic line on stderr, or exit 0"
-        elif [ -z "$panic" ] && [ "$rc" -ne 0 ]; then why="exit status $rc"
-        # A program that panics on purpose may have no .expected: then only its panic is judged.
-        elif { [ -z "$panic" ] || [ -f "$subject/share/expected/$p.expected" ]; } && ! diff -u "$subject/share/expected/$p.expected" <(if [ -n "$got" ]; then echo "$got"; fi) > "$TMPDIR/$p.diff" 2>&1; then why="stdout differs"
-        else why=""; fi
+        # The one judge of a run (lab/lib/r1.py, CONTRACT.md R1): a .panics program must exit non-zero with its
+        # panic line on some host's stderr; any other exits 0; stdout against .expected. A program that panics on
+        # purpose may have no .expected: then only its panic is judged.
+        panicArgs=""; [ -n "$panic" ] && panicArgs="--panics ${panicsDir}/$p.panics"
+        expArgs=""; if [ -z "$panic" ] || [ -f "$subject/share/expected/$p.expected" ]; then
+          expArgs="--expected $subject/share/expected/$p.expected --mode each"
+        fi
+        verdict="$(python3 ${../lab/lib/r1.py} --rc "$rc" --run "$d" --hosts 1 $panicArgs $expArgs)"
+        if [ "$verdict" = ok ]; then why=""
+        elif [ "$verdict" = timeout ]; then why="timeout after 120 s"
+        elif [ "$verdict" = exit ] && [ -n "$panic" ]; then why="no panic line on stderr, or exit 0"
+        elif [ "$verdict" = exit ]; then why="exit status $rc"
+        elif [ "$verdict" = refused ]; then why="exit status 2"
+        else why="stdout differs"; fi
         if [ -n "$why" ]; then
           holds=false
-          { echo "program $p: $why"; cat "$TMPDIR/$p.diff" 2>/dev/null; echo "--- stderr"; cat "$err"; } > "$out/counterexamples/$p.txt"
+          err="$d/host0.err"; [ -f "$err" ] || err="$TMPDIR/$p.launch"
+          { echo "program $p: $why"; echo "--- stderr"; cat "$err"; } > "$out/counterexamples/$p.txt"
           items="$items{\"id\":\"$p\",\"artifact\":\"counterexamples/$p.txt\"},"
         fi
       done
