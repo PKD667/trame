@@ -17,18 +17,22 @@
 //!
 //! What this check can and cannot show: on one host the routes stay on it, the idle agent sleeps
 //! on the epoch and no poll runs, so that run only pins the ring itself. The lock starvation lives
-//! on the two-host run, where it either ends quickly or does not end at all; a slow end is not
-//! told from a fast one, and the timing this program asks for is a machine's, not the cluster's.
+//! on the two-host run. Each host times its run and prints one coarse bucket, `end <1s`, `end <10s`
+//! or `end >=10s`, which the .expected files pin at `<10s`: a starved run either misses the bucket
+//! or is killed by the launcher's timeout, so a slow end fails the check on either count. The pin
+//! is wide (the fixed run is well under a second on the machine the numbers below come from) so
+//! that only starvation, not a machine's speed, moves it.
 
 use trame::{HostId, Leader, Outcome, Status, Topology, WorkerId};
 
 const WORKERS: u32 = 2;
 const ITEMS: u64 = 512;
-/// The route's capacity. The poll's hold on the transport lock is one whole scan of `cap` slots
-/// before the fix (receiver.rs `observe`), so the capacity is what makes the hold long enough
-/// that a sender's wake loses the idle agent's relock: at 256 the race is even and the run is
-/// fast on every machine tried; at 65536 the sending step's 65536 sends each wait a whole scan.
-const CAP: usize = 256;
+/// The route's capacity. Measured with this very program, old code (8c61ec0^) against fixed, on
+/// that one machine, both hosts of the run on it: old ends in 5.5 to 7.9 s, fixed in 5.0 to 6.0 s
+/// (3 runs each; the wall is launch and mpirun overhead, not the 512 items). The hang a peer saw
+/// live, with caps of hundreds to thousands on four real hosts, does not reproduce on one machine;
+/// what this check pins is that a run starved past 10 s fails the pinned bucket.
+const CAP: usize = 2048;
 /// Units of work between two sends: a step that has none relocks the transport lock as fast as
 /// an idle agent's poll, and the program then pins nothing.
 const SPIN: u64 = 4096;
@@ -109,6 +113,7 @@ fn sip(k: &u32, from: &u64, got: &mut u64, sum: &mut u64, reported: &mut bool) -
 }
 
 fn main() {
+    let started = std::time::Instant::now();
     let (me, hosts) = (trame::host().0, trame::hosts());
     let (next, prev) = ((me + 1) % hosts, (me + hosts - 1) % hosts);
     let at = |h: u32, k: u32| WorkerId::from((HostId(h), k % WORKERS));
@@ -152,6 +157,9 @@ fn main() {
     }
     let outcomes: Vec<Outcome> = run.join();
     println!("outcomes: {outcomes:?}");
+    // The bucket the .expected files pin: a starved run misses it (see the header comment).
+    let secs = started.elapsed().as_secs();
+    println!("end {}", if secs < 1 { "<1s" } else if secs < 10 { "<10s" } else { ">=10s" });
 }
 
 /// Every trame program installs trame's allocator wrapper (domain.rs): a launch refuses otherwise.
