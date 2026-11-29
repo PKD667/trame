@@ -83,6 +83,10 @@ pub(crate) struct Route {
     /// The type's tag across hosts (CONTRACT.md, F4).
     #[allow(dead_code)] // read by a backend with routes between hosts
     pub wire: u64,
+    /// The tag of the payload type, even when the route carries `Wire<M>` to the leader: the tag a
+    /// dump's SEND, RECV and LEADER_* records name, so a reader joins records and manifest.
+    #[allow(dead_code)] // read by the debug manifest only (src/debug.rs)
+    pub payload_tag: u64,
     pub size: usize,
     pub cap: usize,
     pub lossy: bool,
@@ -128,22 +132,24 @@ impl Default for Plan {
 /// Builds one worker's state and puts it in place (worker.rs `Core::fill`).
 pub(crate) type Builder = alloc::boxed::Box<dyn FnOnce() + Send>;
 
-/// The CPU features the build's lane feature needs (src/parallel/). Checked before the others; a build without a
-/// lane feature has none to check.
+/// The CPU features the build's lane feature needs (src/math/lanes/). Checked before the others; a build without a
+/// lane feature has none to check. The probes are the lane modules' own (src/math/lanes/avx2.rs,
+/// src/math/lanes/avx512.rs): they read cpuid and xgetbv, so AVX2 and FMA (or AVX-512 F, BW, DQ, VL) and the
+/// OS's saving of the YMM (or ZMM) state are all verified, not one bit of cpuid.
 #[inline]
 fn check_cpu_features() -> Result<(), Refused> {
     #[cfg(feature = "lanes-avx2")]
     {
-        if !crate::__rt::avx2::has_avx2() {
+        if !crate::math::lanes::avx2::has_avx2_fma() {
             return Err(Refused::CpuFeature {
-                feature: "AVX2",
-                remedy: "build without --features lanes-avx2 or run on a CPU with AVX2",
+                feature: "AVX2+FMA",
+                remedy: "build without --features lanes-avx2 or run on a CPU with AVX2 and FMA",
             });
         }
     }
     #[cfg(feature = "lanes-avx512")]
     {
-        if !crate::__rt::avx512::has_avx512() {
+        if !crate::math::lanes::avx512::has_avx512() {
             return Err(Refused::CpuFeature {
                 feature: "AVX-512",
                 remedy: "build without --features lanes-avx512 or run on a CPU with AVX-512 (F, BW, DQ, VL)",

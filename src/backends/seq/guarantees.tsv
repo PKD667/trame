@@ -9,7 +9,7 @@ S3	replay, outcome-check	src/sched.rs tests/conformance.rs	one process, no proto
 S4	replay, model	src/sched.rs tests/conformance.rs	small cases, runs taken
 S5	model	src/sched.rs	small cases only
 S6	replay, model	src/sched.rs tests/conformance.rs	one shape tested
-S7	model, measurement	src/sched.rs tests/conformance.rs examples/weights_time.rs	no tolerance set
+S7	model, measurement	src/sched.rs tests/conformance.rs examples/weights_time.rs	exact to 1 step, since service is 1 per step and choice is `Sched::choose`; `shares_follow_weights` allows 3/total over its 2 s window
 S8	programs, model	src/sched.rs check/programs/err.rs check/programs/err_done.rs	step failure only
 S9	replay	src/sched.rs tests/conformance.rs	completeness unchecked
 T1	programs	check/programs/ping_pong.rs check/programs/pipeline_chain.rs	no transport test of its own

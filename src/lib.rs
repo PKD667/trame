@@ -27,7 +27,8 @@ pub use bytemuck as __bytemuck;
 pub use trame_macros::message;
 
 /// Marks `fn f(x: &I, slot: &mut S, cx: &C)` as a `parallel!` item, with its key:
-/// `#[trame::item(key = x.index as usize)]` (INTERFACE.md 5.4).
+/// `#[trame::item(key = x.index as usize)]`, or `#[trame::item(key = index)]` for the positional
+/// form, where item i folds into slot i (INTERFACE.md 5.4).
 pub use trame_macros::item;
 
 /// `parallel!(f, &cx, &items, &mut slots)`: apply item `f` to `items` (INTERFACE.md 5.4). Without

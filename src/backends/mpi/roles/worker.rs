@@ -262,6 +262,9 @@ pub(crate) fn idle(epoch: u64) {
         let t = parts().0;
         t.poll_lanes();
         drop(x);
+        // A SIGUSR1 asked for a debug dump; a plain load when the flag is unset (docs/debug.md).
+        // A worker with a lane never sleeps, so this poll is the only dump trigger it has.
+        crate::debug::check_requested();
         let after = u64::from(e.load(SeqCst));
         if after != epoch {
             crate::debug::rec(crate::debug::op::WAKE, epoch, after);

@@ -9,7 +9,7 @@ S3	replay, model-checking, outcome-check	src/sched.rs tests/conformance.rs src/b
 S4	replay, model, model-checking	src/sched.rs src/backends/mpi/proofs/Edit.tla	larger configs unfinished
 S5	model	src/sched.rs	small cases only
 S6	replay, model	src/sched.rs tests/conformance.rs	one shape tested
-S7	model, measurement	src/sched.rs tests/conformance.rs examples/weights_time.rs	no tolerance set
+S7	model, measurement	src/sched.rs tests/conformance.rs examples/weights_time.rs	within 2% of the weight ratio over 2 s on an unloaded host (`tests/conformance.rs` `shares_follow_weights`); one run, one machine
 S8	programs, model	src/sched.rs check/programs/err.rs check/programs/err_done.rs	step failure only
 S9	replay	src/sched.rs tests/conformance.rs	completeness unchecked
 T1	programs, tests	check/programs src/backends/mpi/tests	written cases only

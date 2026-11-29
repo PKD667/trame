@@ -60,8 +60,22 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn park<'a>(&self, guard: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
-        self.changed.wait(guard).unwrap_or_else(PoisonError::into_inner)
+    pub fn park<'a>(&'a self, guard: MutexGuard<'a, State>) -> MutexGuard<'a, State> {
+        // With the dump on, the wait is timed so that a hung run answers SIGUSR1 within one timeout
+        // (docs/debug.md, Triggers): the flag is polled with no lock held, right after the wait, so
+        // the dump never runs under the state the workers' effects need. Without the dump, the wait
+        // is plain.
+        if crate::debug::enabled() {
+            let (guard, _) = self
+                .changed
+                .wait_timeout(guard, core::time::Duration::from_millis(50))
+                .unwrap_or_else(PoisonError::into_inner);
+            drop(guard);
+            crate::debug::check_requested();
+            self.lock()
+        } else {
+            self.changed.wait(guard).unwrap_or_else(PoisonError::into_inner)
+        }
     }
 }
 

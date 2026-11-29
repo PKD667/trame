@@ -42,7 +42,8 @@ The surface calls the `Backend` functions and nothing else in a backend. They fa
 checked plan or refuses it, and it has allocated everything the plan needs when it accepts.
 
 **Worker.** `worker_send`, `worker_recv`, `worker_offer`, `worker_route`, `worker_room`, `worker_now`,
-`worker_epoch` and `worker_idle` serve the agents of one worker.
+`worker_epoch`, `worker_idle` and `worker_parallel` serve the agents of one worker (`worker_parallel`
+defaults to CPU SIMD-aware dispatch over contiguous non-aliasing runs; accelerator backends override it).
 
 **Leader.** `leader_send`, `leader_recv`, `leader_edit`, `leader_stop`, `leader_wait` and `leader_join`
 serve the leader.
@@ -121,13 +122,9 @@ measurements of the lanes.
 
 Several hosts on one machine come from `TRAME_MPI_NODE_RANKS=k`, which cuts a node into hosts of k ranks, or
 `=k0,k1,...`, which gives host 0 k0 ranks, host 1 k1, and so on (the sizes add up to the launch's ranks). It is
-for testing and never a default. `TRAME_PROBE=ranks` makes a program answer a rank count and stop, and the launch
-uses it to ask for the rank count of each host, as host `TRAME_PROBE_HOST` of `TRAME_PROBE_HOSTS`.
-
-The probe's contract, from the program's side (a program does not write this: it calls `launch`, which answers):
-the count is that host's declared workers plus one for its leader; it is printed as `trame-ranks N` and the
-process exits 0. When `TRAME_PROBE_OUT` names a file, the same line is written there instead of to standard
-output, because a harness that captures stdout (a test binary) would otherwise lose it.
+for testing and never a default. The rank count of each host is asked of the program over the size probe
+(`TRAME_PROBE=ranks`, as host `TRAME_PROBE_HOST` of `TRAME_PROBE_HOSTS`), which is the launch interface's,
+not this backend's: it is described in the Launch section above.
 
 Every host of a deployment declares at least one worker: one that declares none is refused at launch
 (`Refused::UnknownWorker`), because a host without a worker has nothing to run.
@@ -181,12 +178,21 @@ Build with `mpi`:
 The ring example has four workers, so `mpirun` needs five ranks. Any other count is refused on every rank
 before a worker starts.
 
-With the trame CLI, the backend is a build choice, so the backend flag is given to both `build` and `run`:
-`nix run .#trame -- build <flag> [--check] [cargo args]` and `nix run .#trame -- run <flag> [-n RANKS]
-[--node-ranks K] PROGRAM [-- args]`. The flag for `mpi` is `--mpi`; `seq` takes none. For `mpi`, `run` asks
-the program how many ranks it needs (`TRAME_PROBE=ranks`, which prints `trame-ranks N` and stops) and starts
-`mpirun` with that count. Inside a nixsci job on several hosts, the hostfile, the placement and the launch
-agent come from `nixsci.lab.mpi`, and `crates/cli/check.sh` tests that path.
+With the trame CLI (`crates/cli/trame`), the backend is a build choice, so the backend flag is given to both
+`build` and `run`:
+
+    trame backends
+    trame build [--backend NAME] [--check] [--debug] [--debug-dump] [CARGO ARGS]
+    trame run   [--backend NAME] [--split S] [--bind B] [--timeout T] [--out DIR] PROGRAM [-- ARGS]
+    trame debug <tool> [ARGS...]   a debug tool over a run's dump directory (docs/debug.md); bare lists the tools
+
+Without `--backend`, `TRAME_BACKEND` names it; failing that, the tree's only backend. `run` hands the program
+to the backend's `launch` (the next section), which sizes the job — a launcher that needs the size first asks
+the program over the size probe (the Launch section) — starts the hosts, prints what they wrote, host 0
+first, and exits with the launch's status. `--check` builds under the driver's toolchain with `cargo trame`;
+`--debug-dump` compiles the debug dump in (`--cfg debug_dump`, docs/debug.md). Inside a nixsci job on several
+hosts, the hostfile, the placement and the launch agent come from `nixsci.lab.mpi`, and `crates/cli/check.sh`
+tests that path.
 
 ## Launch
 
@@ -207,6 +213,20 @@ count. It also exits 2 on a usage error. A launcher that must ask the program fo
 when that first run ends without launching a topology: the program ran once, exited 0, and that run is
 `host0.out` and `host0.err`. A test harness counts such a test as passed and never reruns it outside the
 launcher.
+
+**The size probe.** A launcher that needs the job's size before it starts the hosts asks the program first:
+it runs the program once with `TRAME_PROBE=ranks` in the environment. The program answers `trame-ranks N` —
+the count that host needs, its declared workers plus one for its leader — and exits 0 without launching.
+When `TRAME_PROBE_OUT` names a file, the same line is written there instead of to standard output, because a
+harness that captures stdout (a test binary) would otherwise lose it. When hosts differ, the launcher says
+which host it is probing: `TRAME_PROBE_HOST` inside `TRAME_PROBE_HOSTS` (the comma-separated list of the
+hosts' counts). The probe is the launch interface's, and every launcher that asks for a size uses it; a
+program does not write it, it calls `launch`, which answers. The schemas are in `src/backends/TEMPLATE.md`.
+
+**The debug dump.** A backend's boot path calls `debug::boot(rank, host)` once per process
+(`src/debug.rs`, docs/debug.md): when the program was built with `--cfg debug_dump` and `TRAME_DUMP_DIR`
+names a directory (the run's `--out` by default), the dump records the boot and everything after it;
+without either, the process records nothing. A backend that never calls it records no dump.
 
 `--workers` gives `trame::workers(h)` for every host: one count for all, or one per host. Without it the counts come
 from `TRAME_WORKERS` in the environment (the same form), then from a `slots=N` on the host's machine's line of the
@@ -234,10 +254,14 @@ following fields.
 | `splits` | the values `--split` may take | `[ 1 ]` | `[ 1 2 ]` |
 | `deterministic` | whether a run is a function of the program | true | false |
 | `cargoTests` | whether the root crate's own `cargo test` passes on it, as the descriptor records; the verdict `tests-<b>` runs each test through the backend's launch and does not read this field | true | false |
+| checked build | a checked build of a backend whose build binds C headers runs inside that backend's development shell as well as under the driver's toolchain, because the bindgen step needs `MPICC` and the include paths the descriptor's `env` carries; the driver's shell alone stops there | | |
 | `bins` | extra binaries built from the backend's own sources | none | `check`, `latency` |
 | `postInstall` | shell run after the build | none | builds the plain-MPI baselines |
 | `cargo` | what `Cargo.toml` needs of it: `dependencies` (optional, enabled by its feature) and `bins` (`name`, `path`) | none | the MPI crates, the `check` binary |
 | `ordinaryWord` | the name is also an ordinary identifier, so `no-backend-names` looks for it only as a path, a feature or `<name> backend` | true | false |
+| `validate` | the backend's own validate verdicts, beyond the generic ones, as a function of what `nix/validate.nix` passes; without it they silently never run | the step-limited mutants | the model-checked wait protocols |
+| `exclude` | paths under the backend's directory that no build reads (git submodules) | none | `mpi-rma` |
+| `reference` | the one backend the tree's own tools and labs take when they need some backend (`nix/manifest.nix`, `lab/simd`) | true | false |
 
 `deterministic = true` makes the backend's programs and mutants validate verdicts, which are derivations.
 Otherwise they are lab experiments, which run real processes.
@@ -331,7 +355,18 @@ Its checks go in the lab and the validate verdicts in the same way as the existi
 this file and nowhere else outside `src/backends/`.
 
 It also owes its inventory: `guarantees.tsv` (`check/guarantees.py`, Guarantees by backend), one row for every
-clause of `CONTRACT.md` — what checks it, where, what it does not — or the verdict `guarantees` fails.
+clause of `CONTRACT.md` — what checks it, where, what it does not — or the verdict `guarantees` fails. A row
+that claims `programs` must not cite only programs its `skip.txt` skips: the same check refuses that too.
+
+The hooks outside the `Backend` trait come with the seam, not with a backend, and a new backend has to meet
+them: `build.rs` discovers its directory and its feature, `nix run .#manifest` writes the feature into
+`Cargo.toml` (the verdict `manifest` fails on drift), `Selected::agree` is collective over every process of
+the launch and runs before the local plan checks, the size probe (`TRAME_PROBE`, `TRAME_PROBE_OUT`,
+`TRAME_PROBE_HOST`, `TRAME_PROBE_HOSTS`) is how its `launch` asks the program for a size, `TRAME_WORKERS` and
+`TRAME_AVAILABLE` are what the launcher supplies until the hosts hold their own counts
+(`src/backends/supply.rs`), and `debug::boot(rank, host)` is what puts the process into the debug dump. The
+end-to-end checklist — layout, trait groups, these hooks, the schemas and the commands that verify each — is
+`src/backends/TEMPLATE.md`.
 
 ## Serve
 

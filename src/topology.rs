@@ -125,7 +125,10 @@ impl Topology {
         } else {
             (TypeId::of::<M>(), crate::io::tag::<M>(), size_of::<M>())
         };
-        self.plan.routes.push(Route { from, to, ty, name: type_name::<M>(), wire, size, cap, lossy });
+        // The payload's tag, even to the leader (whose wire type is `Wire<M>`): the dump's records
+        // name a route's messages by it, and so does the manifest (src/debug.rs).
+        let payload_tag = crate::io::tag::<M>();
+        self.plan.routes.push(Route { from, to, ty, name: type_name::<M>(), wire, payload_tag, size, cap, lossy });
     }
 
     /// Test hook: run each worker with at most `n` agents; by default as many as the host has cores.
@@ -143,12 +146,19 @@ impl Topology {
     }
 
     /// Agree with the other processes of the launch, check the topology, then ask the backend to accept
-    /// it. No worker starts unless every step accepts.
+    /// it. No worker starts unless every step accepts. A refusal is recorded in the debug dump (with
+    /// a REFUSED record and the file), so a launch that never started still left its trace.
     pub fn launch(self) -> Result<Run, Refused> {
-        Selected::agree(&self.plan)?;
-        check(&self.plan)?;
-        let (pool, workers) = (self.plan.pool.as_ref().map(|p| Arc::as_ptr(p).cast::<()>()), self.plan.workers.len());
-        Selected::launch(self.plan).map(|r| Run::new(r, pool, workers, self.joined))
+        let out = Selected::agree(&self.plan).and_then(|()| check(&self.plan)).and_then(|()| {
+            let (pool, workers) =
+                (self.plan.pool.as_ref().map(|p| Arc::as_ptr(p).cast::<()>()), self.plan.workers.len());
+            Selected::launch(self.plan).map(|r| Run::new(r, pool, workers, self.joined))
+        });
+        if let Err(r) = &out {
+            crate::debug::refused(r);
+            crate::debug::dump();
+        }
+        out
     }
 }
 

@@ -168,9 +168,12 @@ pub(crate) trait Backend {
     /// The incoming counterpart of `worker_route`: the index of this worker's first incoming route of
     /// type `ty`, among its incoming routes in plan order, or None. The debug dump names a received
     /// frame's route by this index (src/debug.rs); no other code uses it, and a build without the
-    /// debug cfg can see that from nowhere, so the method carries its own allowance.
+    /// debug cfg can see that from nowhere, so the method carries its own allowance. The default
+    /// answers None: a backend that does not number its receive side needs no stub of its own.
     #[allow(dead_code)]
-    fn worker_incoming(ty: TypeId) -> Option<usize>;
+    fn worker_incoming(_ty: TypeId) -> Option<usize> {
+        None
+    }
 
     /// Whether the outgoing route at `route` (see `worker_route`) has room for a send: fewer frames
     /// than its capacity, or a lossy route. Panics when this worker has no such route.
@@ -212,6 +215,35 @@ pub(crate) trait Backend {
     /// Leave the worker without a result of this agent's own: another agent's step unwound mid-way
     /// (the run aborts), so this agent must not run on. Unwinds with the backend's marker.
     fn worker_abandon() -> !;
+
+    /// Execute a keyed `parallel!` fold (INTERFACE.md 5.4). The implementation owns the key check:
+    /// every `key(item) < slots.len()` is verified before the item's own block of 256 items runs, so
+    /// a bad key aborts after earlier blocks have run, and the items of one key fold in input order.
+    /// Default: CPU SIMD-aware dispatch (`crate::__rt::dispatch_cpu`), which checks and folds in one
+    /// pass over 256-item blocks and proves non-aliasing on contiguous-key runs (`ks[i] == base + i`)
+    /// so LLVM vectorizes `f` under `lanes-avx2`/`lanes-avx512` with bit-identical results, folding
+    /// arbitrary keys in input order. An accelerator backend (GPU, FPGA, manycore) overrides this
+    /// hook to execute the item fold on its device.
+    fn worker_parallel<I, S, C, K, F>(key: K, f: F, cx: &C, items: &[I], slots: &mut [S])
+    where
+        K: Fn(&I) -> usize,
+        F: Fn(&I, &mut S, &C),
+    {
+        crate::__rt::dispatch_cpu(key, f, cx, items, slots);
+    }
+
+    /// Execute a positional `parallel!` fold (INTERFACE.md 5.4, `key = index`), after the surface has
+    /// verified `items.len() <= slots.len()`: item i folds into slot i, disjoint by construction, in
+    /// input order. Default: the CPU contiguous path (`crate::__rt::dispatch_positional`), one
+    /// `run_contiguous` over `items` and `slots[..items.len()]`, which LLVM vectorizes under
+    /// `lanes-avx2`/`lanes-avx512` with bit-identical results. An accelerator backend overrides this
+    /// hook to execute the fold on its device.
+    fn worker_parallel_positional<I, S, C, F>(f: F, cx: &C, items: &[I], slots: &mut [S])
+    where
+        F: Fn(&I, &mut S, &C),
+    {
+        crate::__rt::dispatch_positional(f, cx, items, slots);
+    }
 
     /// Send from the leader to `to`. Panics when the topology has no such route.
     fn leader_send(run: &Self::Run, to: WorkerId, ty: TypeId, name: &'static str, bytes: &[u8]) -> Result<(), Full>;

@@ -2,11 +2,13 @@
 # expect: killed
 --- a/backends/seq/ops.rs
 +++ b/backends/seq/ops.rs
-@@ -99,8 +99,9 @@
+@@ -118,10 +118,9 @@
              st.acts += 1;
          }
          Err(payload) if payload.is::<Abandoned>() => {}
 -        Err(payload) => {
+-            // A worker panicked; the dump says which (docs/debug.md).
+-            crate::debug::panicked(Some(me));
 -            st.abort_all(Some((me, panic_message(&*payload))));
 +        Err(_) => {
 +            st.phase[me] = Phase::Done(Outcome::Returned);

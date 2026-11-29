@@ -95,7 +95,9 @@ fn leader_check(st: MutexGuard<'_, State>) -> MutexGuard<'_, State> {
 /// The body of a worker's thread: its one agent. A worker with a result hands the baton on. A panic
 /// aborts the run.
 fn worker_main(shared: Arc<Shared>, me: usize, slot: Arc<Slot>) {
-    crate::debug::spawn_id();
+    // The agent id is the worker's index, set here and not derived at the thread's spawn: agent
+    // k+1 is always worker k, whatever order the threads start in (docs/debug.md, Agent ids).
+    crate::debug::set_agent_id((me as u64 + 1).min(255) as u8);
     CURRENT.with(|c| *c.borrow_mut() = Some((shared.clone(), me)));
     let outcome = catch_unwind(AssertUnwindSafe(|| {
         drop(wait_turn(&shared, shared.lock(), me));
@@ -117,6 +119,8 @@ fn worker_main(shared: Arc<Shared>, me: usize, slot: Arc<Slot>) {
         }
         Err(payload) if payload.is::<Abandoned>() => {}
         Err(payload) => {
+            // A worker panicked; the dump says which (docs/debug.md).
+            crate::debug::panicked(Some(me));
             st.abort_all(Some((me, panic_message(&*payload))));
             st.acts += 1;
         }
@@ -164,6 +168,8 @@ impl Backend for Selected {
 
     fn launch(mut plan: Plan) -> Result<Run, Refused> {
         crate::debug::boot(0, 0);
+        // The dump's symbol and topology data, before any worker starts (docs/debug.md).
+        crate::debug::write_manifest(0, 1, &plan);
         build_all(&mut plan)?;
         let n = plan.workers.len();
         DECLARED.store(n as u32, core::sync::atomic::Ordering::SeqCst);
@@ -350,14 +356,24 @@ impl Backend for Selected {
         // Every act bumps `acts` and wakes the leader (turn_effect, the leader's ops, a result).
         let mut st = leader_check(run.shared.lock());
         while st.acts == seen {
+            // The dump's poll does not run with the state held: a dump reads files and the run's
+            // Mutex must stay free for the workers while it does.
+            drop(st);
             crate::debug::check_requested();
-            // Stuck: this call can never return (INTERFACE.md 5, Deadlock). The guard is released first.
-            if st.leader_stuck() {
-                drop(st);
-                panic!("trame: deadlock: the leader waits and nothing can arrive");
+            st = leader_check(run.shared.lock());
+            if st.acts == seen {
+                // Stuck: this call can never return (INTERFACE.md 5, Deadlock). The guard is released first.
+                if st.leader_stuck() {
+                    drop(st);
+                    // The dump says the run was deadlocked; nothing else writes one (the panic
+                    // unwinds past `join`, where the other dumps happen).
+                    crate::debug::deadlocked(None, 0);
+                    crate::debug::dump();
+                    panic!("trame: deadlock: the leader waits and nothing can arrive");
+                }
+                st = run.shared.park(st);
+                st = leader_check(st);
             }
-            st = run.shared.park(st);
-            st = leader_check(st);
         }
         st.acts
     }
@@ -382,8 +398,12 @@ impl Backend for Selected {
                 st = shared.park(st);
                 continue;
             }
-            for p in st.phase.iter_mut().filter(|p| matches!(p, Phase::Idle(..))) {
-                *p = Phase::Done(Outcome::Deadlock);
+            for (w, p) in st.phase.iter_mut().enumerate() {
+                if matches!(p, Phase::Idle(..)) {
+                    // The run ended deadlocked; the dump says which workers were stuck (docs/debug.md).
+                    crate::debug::deadlocked(Some(w), 0);
+                    *p = Phase::Done(Outcome::Deadlock);
+                }
             }
             shared.changed.notify_all();
         }

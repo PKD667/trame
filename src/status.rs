@@ -83,9 +83,7 @@ impl Status {
 
     /// Add the condition: a frame of a type this process owns is available to this worker.
     pub fn frame(self) -> Status {
-        let s = self.with_condition(".frame()", |w| Waits { frame: true, ..w });
-        crate::debug::wait_frame();
-        s
+        self.with_condition(".frame()", |w| Waits { frame: true, ..w })
     }
 
     /// Add the condition: the route from this worker to `to`, carrying `M`, has room for a send. Aborts
@@ -104,7 +102,6 @@ impl Status {
             assert!(route < 64, "trame: .room waits on route {route}, but a worker can wait on at most 64 routes");
             Waits { rooms: w.rooms | 1 << route, ..w }
         });
-        crate::debug::wait_room::<M>();
         s
     }
 

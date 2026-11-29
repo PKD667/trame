@@ -67,6 +67,12 @@ impl Backend for Selected {
             u32::try_from(world().rank()).unwrap_or(0),
             crate::backends::mpi::transport::hosts::host().id,
         );
+        // The dump's symbol and topology data, one file per host, written by its leader before any
+        // worker starts (docs/debug.md).
+        if Self::is_leader() {
+            let h = crate::backends::mpi::transport::hosts::host();
+            crate::debug::write_manifest(h.id, h.count, &plan);
+        }
         let topo = topology(&plan)?;
         let role = open(&crate::backends::mpi::transport::hosts::host().comm, &topo).map_err(refused)?;
         let t = match &role {

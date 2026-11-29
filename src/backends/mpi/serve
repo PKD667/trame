@@ -3,8 +3,12 @@
 (NIX_DEPLOY_HOSTFILE, through nixsci.lab.mpi) or this machine alone, and stay in the foreground (src/backends/README.md,
 Serve). Unlike `launch`, nothing is collected: the command is replaced by mpirun, which ends with the program.
 
+`--split S` runs S hosts per machine, as `launch` does (default 1: one host per machine).
+
 Hosts, workers and ranks are placed as `launch` does (placement.py): each host gets the workers it declares, and
-`trame::workers(h)` answers from --workers, TRAME_WORKERS, the hostfile or the machine's cores. stdin reaches the leader of host 0, the last rank of that host, not rank 0, which is a
+`trame::workers(h)` answers from --workers, TRAME_WORKERS, the hostfile or the machine's cores. The debug dump
+(docs/debug.md): TRAME_DUMP_DIR and TRAME_DUMP_BYTES, when set in the environment, are exported to every rank.
+stdin reaches the leader of host 0, the last rank of that host, not rank 0, which is a
 worker (`mpirun --stdin`). Every rank's stdout and stderr reach this command's, unordered between ranks: a program that
 talks over its stdout writes it from the leader only."""
 
@@ -17,7 +21,7 @@ from placement import NoTopology, Usage, place
 
 
 def usage(msg: str) -> None:
-    sys.exit(print(f"serve: {msg}\nusage: serve [--workers N,N,...] -- PROGRAM [ARGS...]", file=sys.stderr) or 2)
+    sys.exit(print(f"serve: {msg}\nusage: serve [--workers N,N,...] [--split S] -- PROGRAM [ARGS...]", file=sys.stderr) or 2)
 
 
 def main(argv: list[str]) -> None:
@@ -25,15 +29,22 @@ def main(argv: list[str]) -> None:
         usage("no program")
     k = argv.index("--")
     opts, program = argv[:k], argv[k + 1:]
-    workers = None
-    if opts and opts[0] == "--workers" and len(opts) == 2:
-        workers = opts[1]
-    elif opts:
-        usage(f"unknown option {opts[0]!r}")
+    workers, split = None, 1
+    it = iter(opts)
+    while a := next(it, None):
+        if a == "--workers" and workers is None:
+            workers = next(it, None) or usage("--workers needs a value")
+        elif a == "--split":
+            try:
+                split = int(next(it))
+            except (StopIteration, ValueError):
+                usage("--split needs a number")
+        else:
+            usage(f"unknown option {a!r}")
     if not program:
         usage("no program")
     try:
-        pl = place(program, 1, workers, "none")
+        pl = place(program, split, workers, "none")
     except NoTopology:
         usage("the program launched no topology")
     except Usage as e:

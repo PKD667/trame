@@ -42,7 +42,9 @@ pub(crate) fn run_worker(obj: Arc<dyn Erased>, agents: usize, pool: Option<PoolR
         } else if let Err(p) = &r
             && !p.is::<worker::Aborted>()
         {
-            // The first panic of the run; a later one is ignored by `abort` (results.rs).
+            // The first panic of the run; a later one is ignored by `abort` (results.rs). The dump
+            // says which worker panicked (docs/debug.md); the rank is the worker's index.
+            crate::debug::panicked(Some(with_endpoint(|t| t.me()) as usize));
             with_endpoint(|t| t.abort(panic_message(&**p).as_bytes()));
         }
         r.ok()
@@ -60,6 +62,10 @@ pub(crate) fn run_worker(obj: Arc<dyn Erased>, agents: usize, pool: Option<PoolR
     });
     // The scope joined every agent, so `stuck` is final.
     let deadlocked = stuck.load(std::sync::atomic::Ordering::Relaxed) && !with_endpoint(|t| t.aborted());
+    if deadlocked {
+        // The leader showed this worker stuck; the dump says so (docs/debug.md).
+        crate::debug::deadlocked(Some(with_endpoint(|t| t.me()) as usize), 0);
+    }
     let word = match answers.iter().flatten().next() {
         _ if deadlocked => OUT_DEADLOCK,
         _ if answers.iter().any(Option::is_none) => OUT_ABORT,

@@ -7,6 +7,7 @@ its hosts and TRAME_MPI_NODE_RANKS (transport/nodes.rs) lists the ranks of each 
 
 from __future__ import annotations
 
+import atexit
 import os
 import re
 import subprocess
@@ -15,7 +16,13 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from nixsci.lab import mpi
+# nixsci's lab library is how a launcher talks to its job's hosts (NIX_DEPLOY_HOSTFILE); a launcher built
+# outside it (nix/export.nix, on a cluster without nixsci on PYTHONPATH) still places with the stdlib command
+# below.
+try:
+    from nixsci.lab import mpi
+except ImportError:
+    mpi = None
 
 
 class Usage(Exception):
@@ -60,30 +67,80 @@ def ranks_of(program: list[str], hosts: int, host: int, workers: list[int]) -> i
     return int(m.group(1))
 
 
-def machine_slots() -> list[int | None]:
-    """Per machine, the slots its hostfile line names (`NAME slots=N` or `NAME N`), or None."""
-    path = os.environ.get("NIX_DEPLOY_HOSTFILE")
+def machines() -> list[tuple[str, int | None]]:
+    """The job's machines as (name, slots), slots None when the line names no count: NIX_DEPLOY_HOSTFILE (a nixsci
+    job), else TRAME_HOSTFILE, OAR_NODEFILE (the file OAR itself names) or OAR_NODE_FILE (a hostfile, or OAR's node
+    file, whose lines may repeat: names are deduplicated in order, and a `NAME slots=N` line keeps its count — a
+    later `NAME slots=N` fills the count of an earlier line that named none). None of them set: [] — this machine
+    alone."""
+    path = next((os.environ[v] for v in ("NIX_DEPLOY_HOSTFILE", "TRAME_HOSTFILE", "OAR_NODEFILE", "OAR_NODE_FILE")
+                 if os.environ.get(v)), None)
     if not path:
-        return [None]
-    out: list[int | None] = []
+        return []
+    out: list[tuple[str, int | None]] = []
+    seen: dict[str, int] = {}
     for line in Path(path).read_text().splitlines():
         words = line.split()
         if not words:
             continue
         n = next((re.fullmatch(r"(?:slots=)?(\d+)", w) for w in words[1:]), None)
-        out.append(int(n.group(1)) if n else None)
+        n = int(n.group(1)) if n else None
+        if words[0] in seen:
+            # A repeat names a machine already listed: keep the order, and take the count if the first line had none.
+            i = seen[words[0]]
+            if n is not None and out[i][1] is None:
+                out[i] = (words[0], n)
+            continue
+        seen[words[0]] = len(out)
+        out.append((words[0], n))
     return out
 
 
-def usable_cores(machines: int) -> list[int]:
+def machine_slots() -> list[int | None]:
+    """Per machine, the slots its hostfile line names (`NAME slots=N` or `NAME N`), or None."""
+    return [s for _, s in machines()] or [None]
+
+
+def stdlib_command(ranks: int, bind: str, export: list[str], names: list[str], slots: list[int]) -> list[str]:
+    """The mpirun words without nixsci: --oversubscribe on one machine, a hostfile of the job's machines (one slot
+    count per machine) on several, the exported variables, and the launch agent when one is set."""
+    cmd = ["mpirun"]
+    if len(names) <= 1:
+        cmd.append("--oversubscribe")
+    cmd += ["-n", str(ranks)]
+    if names:
+        fd, path = tempfile.mkstemp(prefix="trame-hostfile-")
+        with os.fdopen(fd, "w") as f:
+            f.write("".join(f"{n} slots={s}\n" for n, s in zip(names, slots)))
+        # `serve` execvp's this command, so the file must live past the process; `launch` runs it and exits, and
+        # atexit removes the file then — after mpirun has read it.
+        atexit.register(os.unlink, path)
+        cmd += ["--hostfile", path]
+    # --map-by slot places consecutive ranks on one host up to its slots: the rank blocks per host the placement
+    # computed (TRAME_MPI_NODE_RANKS) depend on it, whatever MCA's mapping policy says otherwise.
+    cmd += ["--map-by", "slot"]
+    if bind and bind != "none":
+        cmd += ["--bind-to", bind]
+    cmd += [a for var in export for a in ("-x", var)]
+    if os.environ.get("NIX_DEPLOY_AGENT"):
+        cmd += ["--mca", "plm_rsh_agent", os.environ["NIX_DEPLOY_AGENT"]]
+    return cmd
+
+
+def usable_cores(machines_n: int) -> list[int]:
     """Per machine, the cores a process of it may run on (nproc follows the cpuset), asked on the machine itself."""
-    if not os.environ.get("NIX_DEPLOY_HOSTFILE"):
+    ms = machines()
+    if not ms:
         return [len(os.sched_getaffinity(0))]
-    cmd = mpi.command(machines, per_node=1) + ["--output", "tag", "nproc"]
+    if mpi is not None and os.environ.get("NIX_DEPLOY_HOSTFILE"):
+        cmd = mpi.command(machines_n, per_node=1)
+    else:
+        cmd = stdlib_command(machines_n, "none", [], [n for n, _ in ms], [1] * len(ms))
+    cmd = cmd + ["--output", "tag", "nproc"]
     p = subprocess.run(cmd, capture_output=True, text=True)
     found = sorted((int(m.group(1)), int(m.group(2))) for m in re.finditer(r"^\[\d+,(\d+)\]<stdout>: ?(\d+)$", p.stdout, re.M))
-    if len(found) != machines:
-        fail(f"could not ask the {machines} machines for their cores (nproc): {p.stderr.strip()[-300:]}")
+    if len(found) != machines_n:
+        fail(f"could not ask the {machines_n} machines for their cores (nproc): {p.stderr.strip()[-300:]}")
     return [n for _, n in found]
 
 
@@ -122,20 +179,33 @@ class Placement:
 def place(program: list[str], split: int, workers_opt: str | None, bind: str, extra_export: tuple[str, ...] = ()) -> Placement:
     """Decide the workers, ask each host's ranks of the program, and build the mpirun command.
     Raises NoTopology when the program launches none, and Usage when the job cannot be placed."""
-    machines = max(1, len(mpi.hosts()))
-    hosts = machines * split
-    workers = workers_of(workers_opt, machines, split)
+    ms = machines()
+    machines_n = max(1, len(ms))
+    hosts = machines_n * split
+    workers = workers_of(workers_opt, machines_n, split)
     ranks = [ranks_of(program, hosts, h, workers) for h in range(hosts)]
-    env, export = dict(os.environ), ["TRAME_WORKERS", *extra_export]
+    # The debug dump (docs/debug.md) travels with the launch that sets it, so a rank on another machine writes
+    # beside its host's outputs too.
+    env, export = dict(os.environ), ["TRAME_WORKERS", *extra_export,
+                                     *(v for v in ("TRAME_DUMP_DIR", "TRAME_DUMP_BYTES") if v in os.environ)]
     env["TRAME_WORKERS"] = ",".join(map(str, workers))
     env.pop("TRAME_MPI_NODE_RANKS", None)
     if split > 1 or len(set(ranks)) > 1:
         env["TRAME_MPI_NODE_RANKS"] = ",".join(map(str, ranks))
         export.append("TRAME_MPI_NODE_RANKS")
-    # mpi.command writes the hostfile with one slot count for every machine; these machines' counts differ.
-    slots = [sum(ranks[m * split:(m + 1) * split]) for m in range(machines)]
-    cmd = mpi.command(sum(ranks), per_node=max(slots), bind=bind, export=export)
-    if "--hostfile" in cmd:
-        hostfile = Path(cmd[cmd.index("--hostfile") + 1])
-        hostfile.write_text("".join(f"{n} slots={s}\n" for n, s in zip(mpi.hosts(), slots)))
-    return Placement(machines, hosts, workers, ranks, env, cmd)
+    slots = [sum(ranks[m * split:(m + 1) * split]) for m in range(machines_n)]
+    if mpi is not None and os.environ.get("NIX_DEPLOY_HOSTFILE"):
+        # mpi.command writes the hostfile with one slot count for every machine; these machines' counts differ.
+        cmd = mpi.command(sum(ranks), per_node=max(slots), bind=bind, export=export)
+        if "--hostfile" in cmd:
+            hostfile = Path(cmd[cmd.index("--hostfile") + 1])
+            hostfile.write_text("".join(f"{n} slots={s}\n" for n, s in zip(mpi.hosts(), slots)))
+        # The same mapping guarantee as the stdlib command's --map-by slot (stdlib_command). mpi.command may
+        # already carry it, and Open MPI 5 refuses the option given twice.
+        if "--map-by" not in cmd:
+            cmd += ["--map-by", "slot"]
+    else:
+        # nixsci absent, or the machines named outside its job (TRAME_HOSTFILE, OAR_NODE_FILE): mpi.command reads
+        # NIX_DEPLOY_HOSTFILE only, so the stdlib command places on the machines found above.
+        cmd = stdlib_command(sum(ranks), bind, export, [n for n, _ in ms], slots)
+    return Placement(machines_n, hosts, workers, ranks, env, cmd)

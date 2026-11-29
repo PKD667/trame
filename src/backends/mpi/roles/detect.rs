@@ -186,6 +186,8 @@ pub(crate) fn pause() -> u64 {
 
 /// The leader joins and its workers are stuck: each ends with Deadlock at its next round (worker.rs).
 pub(crate) fn end_stuck(t: &Transport) {
+    // The run is declared deadlocked; the leader's dump says so (docs/debug.md).
+    crate::debug::deadlocked(None, 0);
     t.win().word(DEADLOCK).store(1, SeqCst);
     t.bump_all();
 }

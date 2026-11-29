@@ -339,6 +339,9 @@ impl<S: State> Drop for Core<S> {
 pub(crate) trait Erased: Send + Sync {
     fn steps(&self) -> &'static [StepInfo];
     fn has_stop(&self) -> bool;
+    /// The state's type name, as the debug manifest names it (src/debug.rs); no other reader.
+    #[allow(dead_code)] // read by the debug manifest only (src/debug.rs)
+    fn state_name(&self) -> &'static str;
     fn pool_type(&self) -> TypeId;
     fn pool_name(&self) -> &'static str;
     fn frame_offered(&self, i: usize) -> bool;
@@ -364,6 +367,9 @@ impl<S: State> Erased for Core<S> {
     }
     fn has_stop(&self) -> bool {
         S::HAS_STOP
+    }
+    fn state_name(&self) -> &'static str {
+        core::any::type_name::<S>()
     }
     fn pool_type(&self) -> TypeId {
         TypeId::of::<S::Pool>()
@@ -600,8 +606,12 @@ pub(crate) fn agent(slot: &Slot, service: &dyn Fn() -> u64, pool: Option<&(dyn A
                 core::mem::forget(_unwinding);
                 let (e, w) = ended(r, service().saturating_sub(start).max(1));
                 let code = end_code(e.st);
-                crate::debug::waited(code == 1, w.frame_wanted(), w.room_mask());
                 crate::debug::rec(crate::debug::op::STEP_END, i as u64, code);
+                if code == 1 {
+                    // After STEP_END and before the idle below: WAIT -> WAKE (or WAIT ->
+                    // STEP_START) is then the wait itself, not the step that preceded it.
+                    crate::debug::waited(w.frame_wanted(), w.room_mask());
+                }
                 let mut g = slot.lock();
                 g.s.end(i, e);
                 Selected::worker_mark_end();

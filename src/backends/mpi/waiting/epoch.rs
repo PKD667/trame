@@ -112,8 +112,17 @@ impl Transport {
                 self.win().word(s).fetch_sub(1, SeqCst);
                 return;
             }
-            self.win().wait_for(e, seen, left.map(Duration::from_nanos));
+            // A sleeping dump (docs/debug.md): the SIGUSR1 handler has no SA_RESTART, so it turns a
+            // sleeping futex into an EINTR; the bound covers the signal that lands just before the
+            // wait, which interrupts nothing. Fifty milliseconds, only in a debug_dump build.
+            let bound = match (until, crate::debug::enabled()) {
+                (None, true) => Some(Duration::from_millis(50)),
+                _ => left.map(Duration::from_nanos),
+            };
+            self.win().wait_for(e, seen, bound);
             self.win().word(s).fetch_sub(1, SeqCst);
+            // The poll that makes the bound above useful: a dump inside 50 ms of the signal.
+            crate::debug::check_requested();
         }
     }
 
